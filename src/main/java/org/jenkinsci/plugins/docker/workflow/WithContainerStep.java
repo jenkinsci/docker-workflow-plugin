@@ -272,8 +272,10 @@ public class WithContainerStep extends AbstractStepImpl {
             String[] command = launcher.isUnix() ? DockerClient.getUnixCommand(envHost, "cat") : new String[] {"cmd.exe"};
             // docker top lists process names, not full command lines
             String expectedProcess = DockerClient.processName(command[0]);
+            // Look the user up before starting the container, so a failure here leaves nothing to clean up.
             String userId = dockerClient.whoAmI();
-            container = dockerClient.run(env, step.image, step.args, ws, volumes, volumesFromContainers, envReduced, userId, /* expected to hang until killed */ command);
+            // The container runs as the image's own user, so its entrypoint can do setup that needs it; steps get --user on exec.
+            container = dockerClient.run(env, step.image, step.args, ws, volumes, volumesFromContainers, envReduced, "", /* expected to hang until killed */ command);
             List<String> ps;
             try {
                 ps = dockerClient.listProcess(env, container);
