@@ -295,6 +295,10 @@ class Docker implements Serializable {
             }
         }
 
+        public String exec(String command)  {
+            docker.script.sh(script: "docker exec ${id} ${command}", returnStdout: true).trim()
+        }
+
         public String inspect(String format = '') {
             docker.script.withEnv(["JD_ID=${id}", "JD_FORMAT=${format}"]) {
                 def formatArg = format != '' ? ' --format "' + docker.asEnv(isUnix, 'JD_FORMAT') + '"' : ''
