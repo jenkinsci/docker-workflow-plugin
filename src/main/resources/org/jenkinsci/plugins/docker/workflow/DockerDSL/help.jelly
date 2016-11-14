@@ -148,6 +148,13 @@
                 Runs <code>docker port</code> on the container to reveal how the port <code>port</code> is mapped on the host.
             </p>
         </dd>
+        <dt><code>Container.exec(command)</code></dt>
+        <dd>
+            <p>
+            Execute <code>command</code> within the running Container.
+            This returns the stdout of the command executed
+            </p>
+        </dd>
         <dt><code>Container.inspect([format])</code></dt>
         <dd>
             <p>
