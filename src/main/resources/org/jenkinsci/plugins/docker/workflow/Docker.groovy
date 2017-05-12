@@ -221,7 +221,7 @@ class Docker implements Serializable {
             docker.node {
                 def taggedImageName = toQualifiedImageName(parsedId.userAndRepo + ':' + tagName)
                 def isUnix = docker.script.isUnix()
-                docker.script.withEnv(["JD_ID=${id}", "JD_TAGGED_IMAGE_NAME=${taggedImageName}"]) {
+                docker.script.withEnv(["JD_ID=${imageName()}", "JD_TAGGED_IMAGE_NAME=${taggedImageName}"]) {
                     docker.shell(isUnix, 'docker tag "' + docker.asEnv(isUnix, 'JD_ID') + '" "' + docker.asEnv(isUnix, 'JD_TAGGED_IMAGE_NAME') + '"')
                 }
                 return taggedImageName;
