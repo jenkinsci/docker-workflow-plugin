@@ -325,8 +325,8 @@ public class DockerClient {
      * @return The {@link VersionNumber} instance if the version string matches the expected format,
      * otherwise {@code null}.
      */
-    public @CheckForNull VersionNumber version() throws IOException, InterruptedException {
-        LaunchResult result = launch(new EnvVars(), true, "--version");
+    public @CheckForNull VersionNumber version(@NonNull EnvVars launchEnv) throws IOException, InterruptedException {
+        LaunchResult result = launch(launchEnv, true, "--version");
         if (result.getStatus() == 0) {
             return parseVersionNumber(result.getOut());
         } else {
