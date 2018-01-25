@@ -272,7 +272,8 @@ public class WithContainerStep extends AbstractStepImpl {
             String[] command = launcher.isUnix() ? DockerClient.getUnixCommand(envHost, "cat") : new String[] {"cmd.exe"};
             // docker top lists process names, not full command lines
             String expectedProcess = DockerClient.processName(command[0]);
-            container = dockerClient.run(env, step.image, step.args, ws, volumes, volumesFromContainers, envReduced, dockerClient.whoAmI(), /* expected to hang until killed */ command);
+            String userId = dockerClient.whoAmI();
+            container = dockerClient.run(env, step.image, step.args, ws, volumes, volumesFromContainers, envReduced, userId, /* expected to hang until killed */ command);
             List<String> ps;
             try {
                 ps = dockerClient.listProcess(env, container);
@@ -296,7 +297,7 @@ public class WithContainerStep extends AbstractStepImpl {
 
             ImageAction.add(step.image, run);
             getContext().newBodyInvoker().
-                    withContext(BodyInvoker.mergeLauncherDecorators(getContext().get(LauncherDecorator.class), new Decorator(container, envHost, ws, toolName, dockerVersion, dockerClient.isPodman(), dockerClientEnv(env)))).
+                    withContext(BodyInvoker.mergeLauncherDecorators(getContext().get(LauncherDecorator.class), new Decorator(container, envHost, ws, toolName, dockerVersion, dockerClient.isPodman(), dockerClientEnv(env), userId))).
                     withCallback(new Callback(container, toolName)).
                     start();
             return false;
@@ -360,13 +361,20 @@ public class WithContainerStep extends AbstractStepImpl {
         private final boolean hasWorkdir;
         /** Null when loading an old serialized Decorator. */
         private final @CheckForNull String[] dockerEnv;
+        /** The {@code uid:gid} steps are run as through {@code docker exec --user}; null or empty to leave it to the container. */
+        private final @CheckForNull String user;
 
         Decorator(String container, EnvVars envHost, String ws, @CheckForNull String toolName, VersionNumber dockerVersion, boolean podman) {
             this(container, envHost, ws, toolName, dockerVersion, podman, new EnvVars());
         }
 
         Decorator(String container, EnvVars envHost, String ws, @CheckForNull String toolName, VersionNumber dockerVersion, boolean podman, EnvVars dockerEnv) {
+            this(container, envHost, ws, toolName, dockerVersion, podman, dockerEnv, null);
+        }
+
+        Decorator(String container, EnvVars envHost, String ws, @CheckForNull String toolName, VersionNumber dockerVersion, boolean podman, EnvVars dockerEnv, @CheckForNull String user) {
             this.container = container;
+            this.user = user;
             this.envHost = Util.mapToEnv(envHost);
             this.dockerEnv = Util.mapToEnv(dockerEnv);
             this.ws = ws;
@@ -392,6 +400,12 @@ public class WithContainerStep extends AbstractStepImpl {
                     }
                     List<String> prefix = new ArrayList<>(Arrays.asList(executable, "exec"));
                     List<Boolean> masksPrefixList = new ArrayList<>(Arrays.asList(false, false));
+                    if (user != null && !user.isEmpty()) {
+                        prefix.add("--user");
+                        masksPrefixList.add(false);
+                        prefix.add(user);
+                        masksPrefixList.add(false);
+                    }
                     // Without --workdir a Windows command is run as `cmd /c cd /d "dir" && ...`.
                     List<String> windowsCd = null;
                     if (ws != null) {
