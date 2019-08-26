@@ -42,8 +42,7 @@ import java.io.Reader;
 import java.io.StringReader;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
-import java.text.ParseException;
-import java.text.SimpleDateFormat;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -277,13 +276,8 @@ public class DockerClient {
         if (createdString == null) {
             return null;
         }
-        // TODO Currently truncating. Find out how to specify last part for parsing (TZ etc)
-        String s = createdString.substring(1, DOCKER_DATE_TIME_FORMAT.length() - 1);
-        try {
-            return new SimpleDateFormat(DOCKER_DATE_TIME_FORMAT).parse(s);
-        } catch (ParseException e) {
-            throw new IOException(String.format("Error parsing created date '%s' for object '%s'.", s, objectId), e);
-        }
+        String s = createdString.substring(1, createdString.length() - 1); // remove enclosing quotes
+        return Date.from(OffsetDateTime.parse(s).toInstant());
     }
 
     /**
