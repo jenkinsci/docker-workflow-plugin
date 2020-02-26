@@ -155,7 +155,9 @@ class WithContainerStepTest {
         story.then(j -> {
                 DockerTestUtil.assumeDocker();
                 Process proc = new ProcessBuilder("sudo", "pgrep", "dockerd").inheritIO().start();
-                proc.waitFor(15, TimeUnit.SECONDS);
+                while (proc.isAlive()) {
+                    proc.waitFor(15, TimeUnit.SECONDS);
+                }
             assumeTrue(proc.exitValue() == 0,
                 "we are in an interactive environment and can pause dockerd");
                 logging.record("org.jenkinsci.plugins.workflow.support.concurrent.Timeout", Level.FINE); // TODO use Timeout.class when workflow-support 2.13+
@@ -175,13 +177,17 @@ class WithContainerStepTest {
                     WorkflowRun b = p.scheduleBuild2(0).waitForStart();
                     j.waitForMessage("+ sleep infinity", b);
                     proc = new ProcessBuilder("sudo", "killall", "-STOP", "dockerd").inheritIO().start();
-                    proc.waitFor(15, TimeUnit.SECONDS);
+                    while (proc.isAlive()) {
+                        proc.waitFor(15, TimeUnit.SECONDS);
+                    }
                     assumeTrue(proc.exitValue() == 0, "could suspend dockerd");
                     try {
                         j.assertBuildStatus(Result.ABORTED, j.waitForCompletion(b));
                     } finally {
                         proc = new ProcessBuilder("sudo", "killall", "-CONT", "dockerd").inheritIO().start();
-                        proc.waitFor(15, TimeUnit.SECONDS);
+                        while (proc.isAlive()) {
+                            proc.waitFor(15, TimeUnit.SECONDS);
+                        }
                         assumeTrue(proc.exitValue() == 0, "could resume dockerd");
                     }
                 } finally {
