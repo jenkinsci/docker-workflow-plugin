@@ -296,9 +296,12 @@ public class DockerClient {
         LaunchResult result = launch(new EnvVars(), true, "-v");
         if (result.getStatus() == 0) {
             return parseVersionNumber(result.getOut());
-        } else {
-            return null;
         }
+        result = launch(new EnvVars(), true, "--version");
+        if (result.getStatus() == 0) {
+            return parseVersionNumber(result.getOut());
+        }
+        return null;
     }
     
     /**
