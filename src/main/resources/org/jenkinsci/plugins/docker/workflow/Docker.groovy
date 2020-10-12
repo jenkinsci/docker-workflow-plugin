@@ -217,9 +217,9 @@ class Docker implements Serializable {
             }
         }
 
-        public void tag(String tagName = parsedId.tag, boolean force = true) {
+        public void tag(String tagName = parsedId.tag, boolean force = true, String imageName = parsedId.userAndRepo) {
             docker.node {
-                def taggedImageName = toQualifiedImageName(parsedId.userAndRepo + ':' + tagName)
+                def taggedImageName = toQualifiedImageName(imageName + ':' + tagName)
                 def isUnix = docker.script.isUnix()
                 def source = imageName()
                 docker.script.withEnv(["JD_ID=${id}"]) {
@@ -235,11 +235,11 @@ class Docker implements Serializable {
             }
         }
 
-        public void push(String tagName = parsedId.tag, boolean force = true) {
+        public void push(String tagName = parsedId.tag, boolean force = true, String imageName = parsedId.userAndRepo) {
             docker.node {
                 // The image may have already been tagged, so the tagging may be a no-op.
                 // That's ok since tagging is cheap.
-                def taggedImageName = tag(tagName, force)
+                def taggedImageName = tag(tagName, force, imageName)
                 def isUnix = docker.script.isUnix()
                 docker.script.withEnv(["JD_TAGGED_IMAGE_NAME=${taggedImageName}"]) {
                     docker.shell(isUnix, 'docker push "' + docker.asEnv(isUnix, 'JD_TAGGED_IMAGE_NAME') + '"')

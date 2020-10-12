@@ -446,13 +446,19 @@ class DockerDSLTest {
                 p.setDefinition(new CpsFlowDefinition(
                     """
                         node {
-                             try { sh 'docker rmi busybox:test' } catch (Exception e) {}
+                             try { sh 'docker rmi busybox:test my.registry.com/busybox:test' } catch (Exception e) {}
                              def busybox = docker.image('busybox');
                              busybox.pull();
                              // tag it
                              busybox.tag('test', /* ignored but to test that the argument is accepted */false);
+                             // assert that the tag exists
+                             sh 'docker inspect busybox:test'
                              // retag it
                              busybox.tag('test');
+                             // retag it with new image name
+                             busybox.tag('test', /* ignored but to test that the argument is accepted */ false, 'my.registry.com/busybox');
+                             // assert that the tag exists
+                             sh 'docker inspect my.registry.com/busybox:test'
                         }""", true));
             WorkflowRun b = j.assertBuildStatusSuccess(p.scheduleBuild2(0));
         });
