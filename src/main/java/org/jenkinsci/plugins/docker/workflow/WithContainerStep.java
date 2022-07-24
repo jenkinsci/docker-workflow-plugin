@@ -269,13 +269,13 @@ public class WithContainerStep extends AbstractStepImpl {
                 volumes.put(tmp, tmp);
             }
 
-            String command = launcher.isUnix() ? "cat" : "cmd.exe";
+            String[] command = launcher.isUnix() ? DockerClient.getUnixCommand(envHost, "cat") : "cmd.exe".split(" ");
             container = dockerClient.run(env, step.image, step.args, ws, volumes, volumesFromContainers, envReduced, dockerClient.whoAmI(), /* expected to hang until killed */ command);
             List<String> ps;
             try {
                 ps = dockerClient.listProcess(env, container);
                 // An ENTRYPOINT that does some setup before `exec "$@"` may not have reached the command yet (JENKINS-54389).
-                for (int i = 0; i < ENTRYPOINT_WAIT_SECONDS && !ps.contains(command); i++) {
+                for (int i = 0; i < ENTRYPOINT_WAIT_SECONDS && !ps.contains(Arrays.toString(command)); i++) {
                     Thread.sleep(1000);
                     ps = dockerClient.listProcess(env, container);
                 }
@@ -283,7 +283,7 @@ public class WithContainerStep extends AbstractStepImpl {
                 printLogs(dockerClient, container);
                 throw x;
             }
-            if (!ps.contains(command)) {
+            if (!ps.contains(Arrays.toString(command))) {
                 printLogs(dockerClient, container);
                 listener.error(
                     "The container started but didn't run the expected command. " +
