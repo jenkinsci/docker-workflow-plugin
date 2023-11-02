@@ -56,6 +56,7 @@ import java.util.TreeSet;
 import org.jenkinsci.plugins.docker.commons.tools.DockerTool;
 import org.jenkinsci.plugins.docker.workflow.client.DockerClient;
 import org.jenkinsci.plugins.docker.workflow.client.WindowsDockerClient;
+import org.jenkinsci.plugins.docker.workflow.declarative.DeclarativeDockerUtils;
 import org.jenkinsci.plugins.workflow.steps.AbstractStepDescriptorImpl;
 import org.jenkinsci.plugins.workflow.steps.AbstractStepExecutionImpl;
 import org.jenkinsci.plugins.workflow.steps.AbstractStepImpl;
@@ -273,13 +274,13 @@ public class WithContainerStep extends AbstractStepImpl {
             // docker top lists process names, not full command lines
             String expectedProcess = DockerClient.processName(command[0]);
             String whoAmI = dockerClient.whoAmI();
-            String args = step.args;
+            String args = (DeclarativeDockerUtils.getAdditionalRunArgs() + " " + Util.fixNull(step.args)).trim();
             if (dockerClient.isRootless(env)) {
                 // Root in a rootless container is the agent user on the host, so don't map to the agent's uid:gid.
                 listener.getLogger().println("Docker daemon runs rootless, so not passing -u " + whoAmI);
                 whoAmI = "";
-                if (dockerClient.isPodmanExecutable(env) && (args == null || !args.contains("--userns"))) {
-                    args = args == null ? "--userns=keep-id" : "--userns=keep-id " + args;
+                if (dockerClient.isPodmanExecutable(env) && !args.contains("--userns")) {
+                    args = args.isEmpty() ? "--userns=keep-id" : "--userns=keep-id " + args;
                 }
             }
             container = dockerClient.run(env, step.image, args, ws, volumes, volumesFromContainers, envReduced, whoAmI, /* expected to hang until killed */ command);
