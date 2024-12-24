@@ -392,6 +392,12 @@ public class DockerClient {
         return result;
     }
 
+    private String executeCommand(String... command) throws IOException, InterruptedException {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        launcher.launch().cmds(command).quiet(true).stdout(output).start().joinWithTimeout(CLIENT_TIMEOUT, TimeUnit.SECONDS, launcher.getListener());
+        return output.toString(Charset.defaultCharset()).trim();
+    }
+
     /**
      * Who is executing this {@link DockerClient} instance.
      *
@@ -402,15 +408,34 @@ public class DockerClient {
             // Windows does not support username
             return "";
         }
-        ByteArrayOutputStream userId = new ByteArrayOutputStream();
-        launcher.launch().cmds("id", "-u").quiet(true).stdout(userId).start().joinWithTimeout(CLIENT_TIMEOUT, TimeUnit.SECONDS, launcher.getListener());
 
-        ByteArrayOutputStream groupId = new ByteArrayOutputStream();
-        launcher.launch().cmds("id", "-g").quiet(true).stdout(groupId).start().joinWithTimeout(CLIENT_TIMEOUT, TimeUnit.SECONDS, launcher.getListener());
+        String userId = executeCommand("id", "-u");
+        String groupId = executeCommand("id", "-g");
 
-        final String charsetName = Charset.defaultCharset().name();
-        return String.format("%s:%s", userId.toString(charsetName).trim(), groupId.toString(charsetName).trim());
+        return String.format("%s:%s", userId, groupId);
+    }
 
+    public String getEngine() throws IOException, InterruptedException {
+
+        String engine = "docker";
+
+        String cmd = executeCommand("docker", "--version");
+        if (cmd.toLowerCase().contains("podman")) {
+            engine = "podman";
+        }
+        else {
+            String rootless = executeCommand("docker", "info", "-f", "{{.SecurityOptions}}" );
+            if (rootless.toLowerCase().contains("rootless")) {
+                engine = "docker-rootless";
+            }
+        }
+
+        return engine;
+    }
+
+    public boolean isRootless() throws IOException, InterruptedException {
+        String engine = getEngine();
+        return engine.equals("docker-rootless") || engine.equals("podman");
     }
 
     private static final Pattern hostnameMount = Pattern.compile("(?<=/containers/)[a-z0-9]{64}(?=/hostname)|(?<=/containers/overlay-containers/)[a-z0-9]{64}(?=/userdata/hostname)");
