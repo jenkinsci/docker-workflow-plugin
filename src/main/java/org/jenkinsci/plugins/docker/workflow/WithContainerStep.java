@@ -272,7 +272,16 @@ public class WithContainerStep extends AbstractStepImpl {
             String[] command = launcher.isUnix() ? DockerClient.getUnixCommand(envHost, "cat") : new String[] {"cmd.exe"};
             // docker top lists process names, not full command lines
             String expectedProcess = DockerClient.processName(command[0]);
-            container = dockerClient.run(env, step.image, step.args, ws, volumes, volumesFromContainers, envReduced, dockerClient.whoAmI(), /* expected to hang until killed */ command);
+            String whoAmI  = dockerClient.whoAmI();
+            if (dockerClient.isRootless()) {
+                listener.getLogger().println("Running in rootless mode.");
+                whoAmI = "";
+                if (dockerClient.getEngine().equals("podman")) {
+                    listener.getLogger().println("Podman detected.");
+                    step.args = step.args == null ? "--userns=keep-id" : "--userns=keep-id " + step.args;
+                }
+            }
+            container = dockerClient.run(env, step.image, step.args, ws, volumes, volumesFromContainers, envReduced, whoAmI, /* expected to hang until killed */ command);
             List<String> ps;
             try {
                 ps = dockerClient.listProcess(env, container);
