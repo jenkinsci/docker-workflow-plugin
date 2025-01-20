@@ -45,6 +45,8 @@ import hudson.util.VersionNumber;
 import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Set;
@@ -614,6 +616,38 @@ class WithContainerStepTest {
                         "}", true));
             WorkflowRun b = j.assertBuildStatusSuccess(p.scheduleBuild2(0));
             j.assertLogContains("ran OK", b);
+        });
+    }
+
+    @Issue("JENKINS-74912")
+    @Test
+    void windowsRunningWindowsContainerAlternateDriveWorkspace() throws Throwable {
+        // Run with another drive ("D") if it is mounted
+        story.then(j -> {
+                DockerTestUtil.assumeWindows();
+                DockerTestUtil.assumeDocker(DockerTestUtil.DockerOsMode.WINDOWS);
+                DockerTestUtil.assumeDrive('D');
+
+                // Manually create instead of using a TempDir since not all executions will have the D drive mounted
+                Path tempDir = Files.createTempDirectory(Path.of("D:/"), "j ws");
+                tempDir.toFile().deleteOnExit();
+
+                // Kernel must match when running Windows containers on docker on Windows
+                String releaseTag = DockerTestUtil.getWindowsImageTag();
+
+            WorkflowJob p = j.jenkins.createProject(WorkflowJob.class, "prj");
+                p.setDefinition(new CpsFlowDefinition(
+                    "node {\n" +
+                        "  ws('" + tempDir.toString().replace("\\", "\\\\") + "') {\n" +
+                        "    withDockerContainer('mcr.microsoft.com/windows/nanoserver:" + releaseTag + "') { \n" +
+                        "      bat 'echo bar > foo.txt' \n" +
+                        "      bat 'echo ran OK' \n" +
+                        "    }\n" +
+                        "  }\n" +
+                        "}", true));
+            WorkflowRun b = j.assertBuildStatusSuccess(p.scheduleBuild2(0));
+            j.assertLogContains("ran OK", b);
+            assertThat("Mounted workspace contains foo.txt", tempDir.resolve("foo.txt").toFile().exists(), is(true));
         });
     }
 
