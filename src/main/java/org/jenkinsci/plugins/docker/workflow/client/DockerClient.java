@@ -176,8 +176,9 @@ public class DockerClient {
                                             ArgumentListBuilder envArgs) throws IOException {
         ArgumentListBuilder args = new ArgumentListBuilder(executable, "exec");
         String shellWorkdir = null;
-        if (workspace != null && starter.pwd() != null) {
-            String path = starter.pwd().getRemote();
+        FilePath workingDirectory = starter.pwd();
+        if (workspace != null && workingDirectory != null) {
+            String path = workingDirectory.getRemote();
             if (!path.equals(workspace)) {
                 if (hasWorkdir) {
                     args.add("--workdir", quoteExecArgument(path));
