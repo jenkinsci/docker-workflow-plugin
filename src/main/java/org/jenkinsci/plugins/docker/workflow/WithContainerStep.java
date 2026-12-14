@@ -40,7 +40,6 @@ import hudson.model.Computer;
 import hudson.model.Node;
 import hudson.model.Run;
 import hudson.model.TaskListener;
-import hudson.os.WindowsUtil;
 import hudson.slaves.WorkspaceList;
 import hudson.util.VersionNumber;
 import java.util.ArrayList;
@@ -55,7 +54,6 @@ import java.util.Set;
 import java.util.TreeSet;
 import org.jenkinsci.plugins.docker.commons.tools.DockerTool;
 import org.jenkinsci.plugins.docker.workflow.client.DockerClient;
-import org.jenkinsci.plugins.docker.workflow.client.WindowsDockerClient;
 import org.jenkinsci.plugins.workflow.steps.AbstractStepDescriptorImpl;
 import org.jenkinsci.plugins.workflow.steps.AbstractStepExecutionImpl;
 import org.jenkinsci.plugins.workflow.steps.AbstractStepImpl;
@@ -77,7 +75,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import java.util.stream.Collectors;
 
 public class WithContainerStep extends AbstractStepImpl {
     
@@ -220,9 +217,7 @@ public class WithContainerStep extends AbstractStepImpl {
             workspace.mkdirs(); // otherwise it may be owned by root when created for -v
             String ws = getPath(workspace);
             toolName = step.toolName;
-            DockerClient dockerClient = launcher.isUnix()
-                ? new DockerClient(launcher, node, toolName)
-                : new WindowsDockerClient(launcher, node, toolName);
+            DockerClient dockerClient = DockerClient.create(launcher, node, toolName);
 
             VersionNumber dockerVersion = dockerClient.version(env);
             if (dockerVersion != null) {
@@ -414,6 +409,7 @@ public class WithContainerStep extends AbstractStepImpl {
 
         @NonNull
         @Override public Launcher decorate(@NonNull final Launcher launcher, @NonNull final Node node) {
+            DockerClient client = DockerClient.create(launcher, node, toolName);
             return new Launcher.DecoratedLauncher(launcher) {
                 @Override public Proc launch(Launcher.ProcStarter starter) throws IOException {
                     String executable;
@@ -422,43 +418,6 @@ public class WithContainerStep extends AbstractStepImpl {
                     } catch (InterruptedException x) {
                         throw new IOException(x);
                     }
-                    List<String> prefix = new ArrayList<>(Arrays.asList(executable, "exec"));
-                    List<Boolean> masksPrefixList = new ArrayList<>(Arrays.asList(false, false));
-                    // Without --workdir a Windows command is run as `cmd /c cd /d "dir" && ...`.
-                    List<String> windowsCd = null;
-                    if (ws != null) {
-                        FilePath cwd = starter.pwd();
-                        if (cwd != null) {
-                            String path = cwd.getRemote();
-                            if (!path.equals(ws)) {
-                                if (hasWorkdir) {
-                                    prefix.add("--workdir");
-                                    masksPrefixList.add(false);
-                                    if (super.isUnix()) {
-                                        prefix.add(path);
-                                    } else {
-                                        prefix.add(WindowsUtil.quoteArgument(path));
-                                    }
-                                    masksPrefixList.add(false);
-                                } else {
-                                    if (super.isUnix()) {
-                                        String safePath = path.replace("'", "'\"'\"'");
-                                        starter.cmds().addAll(0, Arrays.asList("sh", "-c", "cd '" + safePath + "'; exec \"$@\"", "--"));
-                                        boolean[] m = starter.masks();
-                                        if (m != null) { // keep the caller's masks lined up with its own arguments
-                                            boolean[] shifted = new boolean[m.length + 4];
-                                            System.arraycopy(m, 0, shifted, 4, m.length);
-                                            starter.masks(shifted);
-                                        }
-                                    } else {
-                                        windowsCd = Arrays.asList("cd", "/d", "\"" + path + "\"", "&&");
-                                    }
-                                }
-                                // Both reach path in the container; docker exec itself runs on the host, where it may not exist.
-                                starter.pwd(new FilePath(cwd.getChannel(), ws));
-                            }
-                        }
-                    } // otherwise we are loading an old serialized Decorator
                     Set<String> envReduced = new TreeSet<String>(Arrays.asList(starter.envs()));
                     envReduced.removeAll(Arrays.asList(envHost));
 
@@ -471,81 +430,6 @@ public class WithContainerStep extends AbstractStepImpl {
                         }
                     }
                     LOGGER.log(Level.FINE, "(exec) reduced environment: {0}", envReduced);
-                    if (hasEnv) {
-                        for (String e : envReduced) {
-                            prefix.add("--env");
-                            masksPrefixList.add(false);
-                            if (super.isUnix()) {
-                                prefix.add(e);
-                            } else {
-                                prefix.add(WindowsUtil.quoteArgument(e));
-                            }
-                            masksPrefixList.add(true);
-                        }
-                        prefix.add(container);
-                        masksPrefixList.add(false);
-                    } else {
-                        prefix.add(container);
-                        masksPrefixList.add(false);
-                        prefix.add("env");
-                        masksPrefixList.add(false);
-                        if (super.isUnix()) {
-                            prefix.addAll(envReduced);
-                        } else {
-                            prefix.addAll(envReduced.stream()
-                                                    .map(v -> WindowsUtil.quoteArgument(v))
-                                                    .collect(Collectors.toList()));
-                        }
-                        masksPrefixList.addAll(envReduced.stream()
-                                                         .map(v -> true)
-                                                         .collect(Collectors.toList()));
-                    }
-
-                    List<String> original = starter.cmds();
-                    boolean[] originalMasks = starter.masks();
-                    if (originalMasks == null) {
-                        originalMasks = new boolean[original.size()];
-                    }
-
-                    List<String> cmds = new ArrayList<>(prefix);
-                    List<Boolean> cmdMasks = new ArrayList<>(masksPrefixList);
-                    int rest = 0;
-                    if (!super.isUnix() && original.size() >= 3 && "cmd".equals(original.get(0)) && "/c".equalsIgnoreCase(original.get(1))) {
-                        // JENKINS-75102 Docker exec on Windows processes character escaping differently.
-                        // Modify launch to work with special characters in a way that docker exec can handle.
-                        cmds.addAll(original.subList(0, 2));
-                        cmdMasks.add(originalMasks.length > 0 && originalMasks[0]);
-                        cmdMasks.add(originalMasks.length > 1 && originalMasks[1]);
-                        if (windowsCd != null) {
-                            cmds.addAll(windowsCd);
-                            windowsCd.forEach(c -> cmdMasks.add(false));
-                        }
-                        cmds.add("call");
-                        cmdMasks.add(false);
-                        for (int i = 2; i < original.size(); i++) {
-                            cmds.add(original.get(i).replaceAll("\"\"(.*)\"\"", "\"$1\""));
-                            cmdMasks.add(i < originalMasks.length && originalMasks[i]);
-                        }
-                        rest = original.size();
-                    } else if (windowsCd != null) {
-                        cmds.addAll(Arrays.asList("cmd", "/c"));
-                        cmds.addAll(windowsCd);
-                        for (int i = 0; i < 2 + windowsCd.size(); i++) {
-                            cmdMasks.add(false);
-                        }
-                    }
-                    for (int i = rest; i < original.size(); i++) {
-                        cmds.add(original.get(i));
-                        cmdMasks.add(i < originalMasks.length && originalMasks[i]);
-                    }
-                    starter.cmds(cmds);
-
-                    boolean[] masks = new boolean[cmdMasks.size()];
-                    for (int i = 0; i < masks.length; i++) {
-                        masks[i] = cmdMasks.get(i);
-                    }
-                    starter.masks(masks);
-
                     // Steps such as sshagent launch without the build environment, which docker exec still needs to reach the right daemon.
                     if (dockerEnv != null && dockerEnv.length > 0) {
                         List<String> envs = new ArrayList<>(Arrays.asList(starter.envs()));
@@ -557,8 +441,7 @@ public class WithContainerStep extends AbstractStepImpl {
                         }
                         starter.envs(envs.toArray(new String[0]));
                     }
-
-                    return super.launch(starter);
+                    return client.exec(starter, executable, container, ws, hasWorkdir, hasEnv, envReduced);
                 }
                 @Override public void kill(Map<String,String> modelEnvVars) throws IOException, InterruptedException {
                     if (!super.isUnix()) {
