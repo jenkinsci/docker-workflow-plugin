@@ -15,6 +15,7 @@ import hudson.Proc;
 import hudson.model.TaskListener;
 import hudson.os.WindowsUtil;
 import hudson.util.StreamTaskListener;
+import org.jvnet.hudson.test.Issue;
 import java.io.IOException;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -25,6 +26,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import org.jenkinsci.plugins.docker.commons.fingerprint.ContainerRecord;
 import org.jenkinsci.plugins.docker.workflow.DockerTestUtil;
 import org.junit.jupiter.api.BeforeEach;
@@ -74,6 +77,60 @@ class WindowsDockerClientTest {
         assertEquals("workspace", starter.pwd().getRemote());
         assertSame(stdout, starter.stdout());
         assertTrue(starter.quiet());
+    }
+
+    @Issue("JENKINS-65404")
+    @Test
+    void oversizedWindowsDockerEnvironment() throws Exception {
+        DockerTestUtil.assumeWindows();
+        DockerTestUtil.assumeDocker(DockerTestUtil.DockerOsMode.WINDOWS);
+        String image = "mcr.microsoft.com/windows/nanoserver:" + DockerTestUtil.getWindowsImageTag();
+        EnvVars launchEnv = DockerTestUtil.newDockerLaunchEnv();
+        ByteArrayOutputStream trace = new ByteArrayOutputStream();
+        TaskListener listener = new StreamTaskListener(trace, StandardCharsets.UTF_8);
+        Launcher launcher = new Launcher.LocalLauncher(listener);
+        DockerClient client = new WindowsDockerClient(launcher, null, null);
+
+        String value = "synthetic-env-marker" + "\"x".repeat(300);
+        EnvVars environment = new EnvVars("MODE", "plugin", "MULTI", "one\ntwo");
+        for (int i = 0; i < 48; i++) {
+            environment.put("LARGE_" + i, value);
+        }
+        int inlineLength = environment.entrySet().stream()
+                .mapToInt(entry -> " -e ".length()
+                        + WindowsUtil.quoteArgument(entry.getKey() + "=" + entry.getValue()).length())
+                .sum();
+        assertTrue(inlineLength >= 32_767, "Inline arguments must exceed the Windows command-line limit");
+
+        // Hyper-V isolation can reject this environment even when the Docker CLI reads it from a file.
+        String container = client.run(launchEnv, image, "--isolation=process -e MODE=user", null, Map.of(),
+                List.of(), environment, client.whoAmI(), "cmd.exe");
+        try {
+            String startupEnv = client.inspectRequiredField(launchEnv, container, "json .Config.Env");
+            assertTrue(startupEnv.contains("\"MODE=user\""));
+            assertTrue(startupEnv.contains("\"MULTI=one\\ntwo\""));
+            assertTrue(startupEnv.contains("\"LARGE_47=" + value.replace("\"", "\\\"") + "\""));
+
+            environment.put("MODE", "inside");
+            String execValue = "exec-" + value;
+            environment.put("LARGE_47", execValue);
+            List<String> execEnv = environment.entrySet().stream()
+                    .map(entry -> entry.getKey() + "=" + entry.getValue())
+                    .toList();
+            ByteArrayOutputStream stdout = new ByteArrayOutputStream();
+            ByteArrayOutputStream stderr = new ByteArrayOutputStream();
+            Proc proc = client.exec(launcher.launch().envs(launchEnv).stdout(stdout).stderr(stderr)
+                    .cmds("cmd.exe", "/d", "/c", "set"), "docker", container, null, true, true, execEnv);
+            assertEquals(0, proc.joinWithTimeout(DockerClient.CLIENT_TIMEOUT, TimeUnit.SECONDS, listener),
+                    stderr.toString(StandardCharsets.UTF_8));
+            List<String> output = stdout.toString(StandardCharsets.UTF_8).lines().toList();
+            assertTrue(output.contains("MODE=inside"));
+            assertTrue(output.contains("LARGE_47=" + execValue));
+            assertFalse(trace.toString(StandardCharsets.UTF_8).contains("synthetic-env-marker"));
+            assertFalse(trace.toString(StandardCharsets.UTF_8).contains("jenkins-docker-env-"));
+        } finally {
+            client.stop(launchEnv, container);
+        }
     }
 
     @Test
