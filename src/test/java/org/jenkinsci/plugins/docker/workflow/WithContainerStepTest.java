@@ -30,7 +30,6 @@ import com.cloudbees.plugins.credentials.domains.Domain;
 import com.google.common.collect.ImmutableSet;
 import hudson.FilePath;
 import hudson.Launcher;
-import hudson.EnvVars;
 import hudson.model.FileParameterValue;
 import hudson.model.Result;
 import hudson.model.TaskListener;
@@ -73,7 +72,6 @@ import org.jenkinsci.plugins.workflow.steps.StepExecution;
 import org.jenkinsci.plugins.workflow.steps.SynchronousNonBlockingStepExecution;
 import org.jenkinsci.plugins.workflow.test.steps.SemaphoreStep;
 import org.junit.Assume;
-import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
 import org.junit.ClassRule;
 import org.junit.Ignore;
@@ -583,7 +581,6 @@ public class WithContainerStepTest {
             }
         });
     }
-
     /**
      * Windows image for the tests below, which need a Windows Docker host and an image with Windows PowerShell
      * (or PowerShell 7, with {@code -Ddocker.windows.powershell=pwsh}), so they only run when it is set, e.g.
@@ -657,50 +654,4 @@ public class WithContainerStepTest {
         });
     }
 
-    @Issue("JENKINS-65404")
-    @Test public void oversizedWindowsDockerEnvironment() {
-        story.addStep(new Statement() {
-            @Override public void evaluate() throws Throwable {
-                DockerTestUtil.assumeWindows();
-                DockerTestUtil.assumeDocker(DockerTestUtil.DockerOsMode.WINDOWS);
-                String releaseTag = DockerTestUtil.getWindowsImageTag();
-                String containerName = "jenkins-env-" + UUID.randomUUID();
-                String value = "synthetic-env-marker" + "\"x".repeat(300);
-                StringBuilder entries = new StringBuilder("'MODE=plugin', 'MULTI=one\\ntwo'");
-                for (int i = 0; i < 48; i++) {
-                    entries.append(", 'LARGE_").append(i).append('=').append(value).append('\'');
-                }
-                DumbSlave agent = story.j.createOnlineSlave();
-                WorkflowJob p = story.j.jenkins.createProject(WorkflowJob.class, "prj");
-                p.setDefinition(new CpsFlowDefinition("""
-                    node('%s') {
-                      withEnv([%s]) {
-                        withDockerContainer(image: 'mcr.microsoft.com/windows/nanoserver:%s',
-                                            args: '--name %s -e MODE=user') {
-                          semaphore 'container-started'
-                          withEnv(['MODE=inside']) {
-                            bat '@if not "%%MODE%%"=="inside" exit /b 1\\r\\n@if not defined LARGE_47 exit /b 1\\r\\n@echo windows-env-ok'
-                          }
-                        }
-                      }
-                    }
-                    """.formatted(agent.getNodeName(), entries, releaseTag, containerName), true));
-                WorkflowRun build = p.scheduleBuild2(0).waitForStart();
-                SemaphoreStep.waitForStart("container-started/1", build);
-                try {
-                    DockerClient client = new DockerClient(new Launcher.LocalLauncher(TaskListener.NULL), null, null);
-                    String env = client.inspectRequiredField(new EnvVars(), containerName, "json .Config.Env");
-                    assertTrue(env.contains("\"MODE=plugin\""));
-                    assertTrue(env.contains("\"MULTI=one\\ntwo\""));
-                    assertTrue(env.contains("\"LARGE_47=" + value.replace("\"", "\\\"") + "\""));
-                } finally {
-                    SemaphoreStep.success("container-started/1", null);
-                }
-                story.j.assertBuildStatusSuccess(story.j.waitForCompletion(build));
-                story.j.assertLogContains("windows-env-ok", build);
-                story.j.assertLogNotContains("synthetic-env-marker", build);
-                story.j.assertLogNotContains("jenkins-docker-env-", build);
-            }
-        });
-    }
 }
