@@ -1,9 +1,11 @@
 package org.jenkinsci.plugins.docker.workflow.client;
 
 import hudson.EnvVars;
+import hudson.FilePath;
 import hudson.Launcher;
 import hudson.Proc;
 import hudson.model.TaskListener;
+import hudson.os.WindowsUtil;
 import hudson.util.StreamTaskListener;
 import org.jenkinsci.plugins.docker.commons.fingerprint.ContainerRecord;
 import org.jenkinsci.plugins.docker.workflow.DockerTestUtil;
@@ -12,6 +14,8 @@ import org.junit.Before;
 import org.junit.Test;
 
 import java.io.IOException;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -30,6 +34,40 @@ public class WindowsDockerClientTest {
         Launcher.LocalLauncher launcher = new Launcher.LocalLauncher(taskListener);
 
         dockerClient = new WindowsDockerClient(launcher, null, null);
+    }
+
+    @Test
+    public void execPreservesLauncherSettingsAndMasksBatchArguments() throws Exception {
+        Proc process = new Proc() {
+            @Override public boolean isAlive() { return false; }
+            @Override public void kill() {}
+            @Override public int join() { return 0; }
+            @Override public InputStream getStdout() { return InputStream.nullInputStream(); }
+            @Override public InputStream getStderr() { return InputStream.nullInputStream(); }
+            @Override public OutputStream getStdin() { return OutputStream.nullOutputStream(); }
+        };
+        Launcher launcher = new Launcher.LocalLauncher(TaskListener.NULL) {
+            @Override public Proc launch(ProcStarter starter) {
+                return process;
+            }
+        };
+        FilePath cwd = new FilePath(new File("work dir"));
+        ByteArrayOutputStream stdout = new ByteArrayOutputStream();
+        Launcher.ProcStarter starter = launcher.launch()
+                .cmds("cmd", "/c", "\"\"batch path.bat\"\"", "secret")
+                .masks(false, false, false, true)
+                .pwd(cwd).stdout(stdout).quiet(true);
+        String env = "MULTILINE=first\nsecond";
+
+        Assert.assertSame(process, new WindowsDockerClient(launcher, null, null)
+                .exec(starter, "custom-docker", "container", "workspace", true, true, List.of(env)));
+        Assert.assertEquals(List.of("custom-docker", "exec", "--workdir", WindowsUtil.quoteArgument(cwd.getRemote()),
+                "-e", WindowsUtil.quoteArgument(env), "container", "cmd", "/c", "call", "\"batch path.bat\"", "secret"), starter.cmds());
+        Assert.assertArrayEquals(new boolean[] {false, false, false, false, false, true, false, false, false, false, false, true},
+                starter.masks());
+        Assert.assertSame(cwd, starter.pwd());
+        Assert.assertSame(stdout, starter.stdout());
+        Assert.assertTrue(starter.quiet());
     }
 
     @Test
