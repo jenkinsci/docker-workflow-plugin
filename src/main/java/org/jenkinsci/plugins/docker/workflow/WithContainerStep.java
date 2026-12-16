@@ -27,6 +27,7 @@ import com.google.common.base.Optional;
 import com.google.inject.Inject;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import hudson.AbortException;
 import hudson.EnvVars;
 import hudson.Extension;
@@ -62,13 +63,17 @@ import org.jenkinsci.plugins.workflow.steps.BodyExecutionCallback;
 import org.jenkinsci.plugins.workflow.steps.BodyInvoker;
 import org.jenkinsci.plugins.workflow.steps.StepContext;
 import org.jenkinsci.plugins.workflow.steps.StepContextParameter;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.DataBoundSetter;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.Serializable;
 import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -77,6 +82,25 @@ import java.util.stream.Collectors;
 public class WithContainerStep extends AbstractStepImpl {
     
     private static final Logger LOGGER = Logger.getLogger(WithContainerStep.class.getName());
+
+    /**
+     * Whether {@link Launcher#kill} stops the processes of an interrupted step in a Windows container, keeping the
+     * container running (see {@code kill-windows.ps1}). Set to {@code false} to leave the processes running instead.
+     */
+    @SuppressFBWarnings(value="MS_SHOULD_BE_FINAL", justification="mutable for scripts")
+    @Restricted(NoExternalUse.class)
+    public static boolean WINDOWS_KILL_PROCESSES = Boolean.parseBoolean(System.getProperty(WithContainerStep.class.getName() + ".WINDOWS_KILL_PROCESSES", "true"));
+
+    /** Seconds to wait for each {@code docker} command run by {@link Launcher#kill} for a Windows container. */
+    @SuppressFBWarnings(value="MS_SHOULD_BE_FINAL", justification="mutable for scripts")
+    @Restricted(NoExternalUse.class)
+    public static int WINDOWS_KILL_TIMEOUT = Integer.getInteger(WithContainerStep.class.getName() + ".WINDOWS_KILL_TIMEOUT", 10);
+
+    static final String WINDOWS_KILL_SCRIPT = "kill-windows.ps1";
+
+    /** Shells tried, in order, to run {@link #WINDOWS_KILL_SCRIPT}: Windows PowerShell, then PowerShell 7 (e.g. nanoserver). */
+    static final List<String> WINDOWS_KILL_SHELLS = List.of("powershell", "pwsh");
+
     private final @NonNull String image;
     private String args;
     private String toolName;
@@ -109,6 +133,26 @@ public class WithContainerStep extends AbstractStepImpl {
 
     private static void destroy(String container, @NonNull Launcher launcher, Node node, EnvVars launcherEnv, String toolName) throws Exception {
         new DockerClient(launcher, node, toolName).stop(launcherEnv, container);
+    }
+
+    private static String workspaceSeparator() {
+        return System.getProperty(WorkspaceList.class.getName(), "@");
+    }
+
+    /** The {@code docker exec} command running {@link #WINDOWS_KILL_SCRIPT} in a Windows container. */
+    static List<String> windowsKillCommand(String executable, String container, String shell, String script, String cookie, String separator) {
+        return List.of(executable, "exec", container,
+                shell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script,
+                "-Cookie", cookie, "-Separator", separator);
+    }
+
+    static String windowsKillScript() throws IOException {
+        try (InputStream in = WithContainerStep.class.getResourceAsStream("WithContainerStep/" + WINDOWS_KILL_SCRIPT)) {
+            if (in == null) {
+                throw new IOException("missing resource " + WINDOWS_KILL_SCRIPT);
+            }
+            return new String(in.readAllBytes(), StandardCharsets.US_ASCII);
+        }
     }
 
     // TODO switch to GeneralNonBlockingStepExecution
@@ -226,7 +270,7 @@ public class WithContainerStep extends AbstractStepImpl {
 
         // TODO use 1.652 use WorkspaceList.tempDir
         private static FilePath tempDir(FilePath ws) {
-            return ws.sibling(ws.getName() + System.getProperty(WorkspaceList.class.getName(), "@") + "tmp");
+            return ws.sibling(ws.getName() + workspaceSeparator() + "tmp");
         }
 
         @Override public void stop(@NonNull Throwable cause) throws Exception {
@@ -364,6 +408,10 @@ public class WithContainerStep extends AbstractStepImpl {
                     return super.launch(starter);
                 }
                 @Override public void kill(Map<String,String> modelEnvVars) throws IOException, InterruptedException {
+                    if (!super.isUnix()) {
+                        killWindows(modelEnvVars);
+                        return;
+                    }
                     ByteArrayOutputStream baos = new ByteArrayOutputStream();
                     String executable = getExecutable();
                     // For this code to be able to successfully kill processes:
@@ -401,6 +449,61 @@ public class WithContainerStep extends AbstractStepImpl {
                             throw new IOException("failed to run kill");
                         }
                     }
+                }
+                /**
+                 * Windows counterpart of the {@code ps}/{@code kill} code above, which cannot work in Windows containers.
+                 * Never throws {@link IOException}: an exception here would be attached to the interruption of the step
+                 * (JENKINS-75636), and the step must still be able to end.
+                 */
+                private void killWindows(Map<String,String> modelEnvVars) throws InterruptedException {
+                    String cookie = modelEnvVars.get("JENKINS_SERVER_COOKIE");
+                    if (cookie == null || ws == null) {
+                        LOGGER.log(Level.FINE, "not killing processes matching {0} in {1}", new Object[] {modelEnvVars, container});
+                        return;
+                    }
+                    if (!WINDOWS_KILL_PROCESSES) {
+                        LOGGER.log(Level.FINE, "not killing processes in {0}, disabled", container);
+                        return;
+                    }
+                    try {
+                        killWindowsProcesses(cookie);
+                    } catch (IOException | RuntimeException x) {
+                        LOGGER.log(Level.WARNING, "failed to stop the processes of a step in container " + container, x);
+                        listener.getLogger().println("Could not stop the processes of the step in container " + container + ": " + x.getMessage());
+                    }
+                }
+                /**
+                 * Kills the processes of the step but not durable-task's wrapper, so the step ends normally and
+                 * the container stays usable. The script is (re)written to the workspace's temporary directory,
+                 * which is mounted in the container at the same path.
+                 */
+                private void killWindowsProcesses(String cookie) throws IOException, InterruptedException {
+                    String separator = workspaceSeparator();
+                    FilePath tmp = node.createPath(ws + separator + "tmp");
+                    if (tmp == null) {
+                        throw new IOException(node.getDisplayName() + " is offline");
+                    }
+                    FilePath dir = tmp.child("docker-workflow");
+                    dir.mkdirs();
+                    FilePath script = dir.child(WINDOWS_KILL_SCRIPT);
+                    script.write(windowsKillScript(), StandardCharsets.US_ASCII.name());
+                    String executable = getExecutable();
+                    List<String> failures = new ArrayList<>();
+                    for (String shell : WINDOWS_KILL_SHELLS) {
+                        ByteArrayOutputStream out = new ByteArrayOutputStream();
+                        long start = System.nanoTime();
+                        int status = getInner().launch().cmds(windowsKillCommand(executable, container, shell, script.getRemote(), cookie, separator)).stdout(out).stderr(out).quiet(true).start().joinWithTimeout(WINDOWS_KILL_TIMEOUT, TimeUnit.SECONDS, listener);
+                        String output = out.toString(Charset.defaultCharset()).trim();
+                        if (status == 0) {
+                            LOGGER.log(Level.FINE, "killed processes in {0} using {1}:\n{2}", new Object[] {container, shell, output});
+                            return;
+                        }
+                        failures.add(shell + " exited with " + status + ": " + output);
+                        if (TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - start) >= WINDOWS_KILL_TIMEOUT) {
+                            break; // timed out, another shell would not be faster
+                        }
+                    }
+                    throw new IOException("the image needs powershell.exe or pwsh.exe to stop the processes of an interrupted step (" + String.join("; ", failures) + ")");
                 }
                 private String getExecutable() throws IOException, InterruptedException {
                     EnvVars env = new EnvVars();

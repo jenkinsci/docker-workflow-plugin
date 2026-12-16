@@ -60,6 +60,19 @@ The above is a complete Pipeline script. `inside` will:
 >
 > When Jenkins can detect that the agent is itself running inside a Docker container, it automatically passes the `--volumes-from` argument to the `inside` container, ensuring that it can share a workspace with the agent.
 
+### Interrupting steps inside containers
+
+When a step such as `sh` or `bat` running `inside` a container is interrupted (the build is aborted, a `timeout` expires, or a `parallel` branch is cancelled by `failFast`), the plugin stops the processes of that step inside the container. The container itself keeps running until the end of the `inside` block, so steps that run after the interruption, for example in `post` sections or after `catchError` or `retry`, can still use it.
+
+To find the processes of the step, the image must contain:
+
+* For Linux containers, a `ps` that supports `-o command` and the `e` modifier, in practice the one from procps. Slim and Alpine (busybox) images do not have it.
+* For Windows containers, Windows PowerShell (`powershell.exe`, included in Server Core and full Windows images) or PowerShell 7 (`pwsh.exe`, for example in `mcr.microsoft.com/powershell:nanoserver-ltsc2022`). Without either, the build log shows `Could not stop the processes of the step in container …`, the processes keep running, and the step only ends when they do or when the build is forcibly terminated.
+
+For Windows containers, the system property `org.jenkinsci.plugins.docker.workflow.WithContainerStep.WINDOWS_KILL_PROCESSES` can be set to `false` to leave the processes running instead. `org.jenkinsci.plugins.docker.workflow.WithContainerStep.WINDOWS_KILL_TIMEOUT` (default 10) is the number of seconds to wait for each `docker` command used to stop them.
+
+If a build is forcibly terminated, Jenkins waits for a grace period (15 seconds by default) before forcibly killing the entire build. A killed build skips the rest of the `inside` block, including `post` sections and the removal of the container, so the container is left running. If the processes in your containers take longer than that to stop, raise the grace period with the system property `org.jenkinsci.plugins.workflow.job.WorkflowRun.killGracePeriod`, for example `-Dorg.jenkinsci.plugins.workflow.job.WorkflowRun.killGracePeriod=30s`.
+
 ## Customize Agent Allocation
 
 All DSL functions which run some Docker command automatically acquire an agent (executor) and a workspace if necessary. For more complex scripts which perform several commands using the DSL, you will typically want to run a block, or the whole script, on the _same_ agent and workspace. In that case just wrap the block in `node`, selecting a label if desired:
