@@ -6,6 +6,7 @@ import static org.hamcrest.Matchers.is;
 
 import hudson.FilePath;
 import hudson.Util;
+import hudson.remoting.VirtualChannel;
 import java.io.File;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
@@ -41,6 +42,15 @@ public class WindowsKillScriptTest {
             "docker", "exec", "abc123",
             "pwsh", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "C:/j/ws@tmp/docker-workflow/kill-windows.ps1",
             "-Cookie", "durable-0123", "-Separator", "@")));
+    }
+
+    /** On Windows the workspace path ends with a slash, which must not put the script inside the workspace. */
+    @Test public void scriptDirectoryIsWorkspaceTmpSibling() {
+        for (String ws : List.of("C:/Jenkins/workspace/job/", "C:/Jenkins/workspace/job")) {
+            FilePath dir = WithContainerStep.windowsKillDirectory(new FilePath((VirtualChannel) null, ws));
+            // FilePath joins with backslashes when run on Windows
+            assertThat(ws, dir.getRemote().replace('\\', '/'), is("C:/Jenkins/workspace/job@tmp/docker-workflow"));
+        }
     }
 
     /**

@@ -28,6 +28,7 @@ import com.cloudbees.plugins.credentials.CredentialsScope;
 import com.cloudbees.plugins.credentials.SecretBytes;
 import com.cloudbees.plugins.credentials.domains.Domain;
 import com.google.common.collect.ImmutableSet;
+import hudson.FilePath;
 import hudson.Launcher;
 import hudson.model.FileParameterValue;
 import hudson.model.Result;
@@ -567,6 +568,9 @@ public class WithContainerStepTest {
             r.assertLogNotContains("failed to run ps", b);
             r.assertLogNotContains("Could not stop the processes", b);
             assertThat(logging.getMessages(), Matchers.hasItem(Matchers.containsString("killed processes in")));
+            FilePath ws = r.jenkins.getWorkspaceFor(p);
+            assertThat("nothing written inside the workspace", ws.child("@tmp").exists(), is(false));
+            assertThat("script deleted after use", WithContainerStep.windowsKillDirectory(ws).list("kill-windows*.ps1").length, is(0));
         });
     }
 

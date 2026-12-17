@@ -100,6 +100,8 @@ public class WithContainerStep extends AbstractStepImpl {
 
     /** Shells tried, in order, to run {@link #WINDOWS_KILL_SCRIPT}: Windows PowerShell, then PowerShell 7 (e.g. nanoserver). */
     static final List<String> WINDOWS_KILL_SHELLS = List.of("powershell", "pwsh");
+    /** Exit status of {@code docker exec} when the executable is not in the container; the script itself exits 0 or 2. */
+    static final int SHELL_NOT_FOUND = 127;
 
     private final @NonNull String image;
     private String args;
@@ -137,6 +139,15 @@ public class WithContainerStep extends AbstractStepImpl {
 
     private static String workspaceSeparator() {
         return System.getProperty(WorkspaceList.class.getName(), "@");
+    }
+
+    /**
+     * Where {@link #WINDOWS_KILL_SCRIPT} is written: the workspace's {@code @tmp} sibling, which is mounted in the container.
+     * Not {@code ws + "@tmp"}: on Windows the workspace path ends with a slash (see {@code Execution.getPath}).
+     */
+    static @CheckForNull FilePath windowsKillDirectory(FilePath workspace) {
+        FilePath tmp = WorkspaceList.tempDir(workspace);
+        return tmp == null ? null : tmp.child("docker-workflow");
     }
 
     /** The {@code docker exec} command running {@link #WINDOWS_KILL_SCRIPT} in a Windows container. */
@@ -474,33 +485,46 @@ public class WithContainerStep extends AbstractStepImpl {
                 }
                 /**
                  * Kills the processes of the step but not durable-task's wrapper, so the step ends normally and
-                 * the container stays usable. The script is (re)written to the workspace's temporary directory,
+                 * the container stays usable. The script is written to the workspace's temporary directory,
                  * which is mounted in the container at the same path.
                  */
                 private void killWindowsProcesses(String cookie) throws IOException, InterruptedException {
-                    String separator = workspaceSeparator();
-                    FilePath tmp = node.createPath(ws + separator + "tmp");
-                    if (tmp == null) {
+                    FilePath workspace = node.createPath(ws);
+                    if (workspace == null) {
                         throw new IOException(node.getDisplayName() + " is offline");
                     }
-                    FilePath dir = tmp.child("docker-workflow");
+                    FilePath dir = windowsKillDirectory(workspace);
+                    if (dir == null) {
+                        throw new IOException("no temporary directory for " + ws);
+                    }
                     dir.mkdirs();
-                    FilePath script = dir.child(WINDOWS_KILL_SCRIPT);
-                    script.write(windowsKillScript(), StandardCharsets.US_ASCII.name());
+                    // A file per call: with parallel branches in one container, several kills can run at once.
+                    FilePath script = dir.createTextTempFile("kill-windows", ".ps1", windowsKillScript());
+                    try {
+                        runWindowsKillScript(script.getRemote(), cookie);
+                    } finally {
+                        try {
+                            script.delete();
+                        } catch (IOException x) {
+                            LOGGER.log(Level.FINE, "could not delete " + script, x);
+                        }
+                    }
+                }
+                private void runWindowsKillScript(String script, String cookie) throws IOException, InterruptedException {
                     String executable = getExecutable();
                     List<String> failures = new ArrayList<>();
                     for (String shell : WINDOWS_KILL_SHELLS) {
                         ByteArrayOutputStream out = new ByteArrayOutputStream();
-                        long start = System.nanoTime();
-                        int status = getInner().launch().cmds(windowsKillCommand(executable, container, shell, script.getRemote(), cookie, separator)).stdout(out).stderr(out).quiet(true).start().joinWithTimeout(WINDOWS_KILL_TIMEOUT, TimeUnit.SECONDS, listener);
+                        int status = getInner().launch().cmds(windowsKillCommand(executable, container, shell, script, cookie, workspaceSeparator())).stdout(out).stderr(out).quiet(true).start().joinWithTimeout(WINDOWS_KILL_TIMEOUT, TimeUnit.SECONDS, listener);
                         String output = out.toString(Charset.defaultCharset()).trim();
                         if (status == 0) {
                             LOGGER.log(Level.FINE, "killed processes in {0} using {1}:\n{2}", new Object[] {container, shell, output});
                             return;
                         }
                         failures.add(shell + " exited with " + status + ": " + output);
-                        if (TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - start) >= WINDOWS_KILL_TIMEOUT) {
-                            break; // timed out, another shell would not be faster
+                        if (status != SHELL_NOT_FOUND) {
+                            // The shell ran (or docker exec failed or timed out): another shell would not help.
+                            throw new IOException(String.join("; ", failures));
                         }
                     }
                     throw new IOException("the image needs powershell.exe or pwsh.exe to stop the processes of an interrupted step (" + String.join("; ", failures) + ")");
