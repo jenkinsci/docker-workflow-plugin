@@ -46,6 +46,9 @@ abstract class AbstractEndpointStepExecution2 extends GeneralNonBlockingStepExec
 
     protected abstract KeyMaterialFactory newKeyMaterialFactory() throws IOException, InterruptedException;
 
+    /** Called once the key material exists, before the body starts. */
+    protected void materialized(KeyMaterial2 material) throws IOException, InterruptedException {}
+
     @Override public final boolean start() throws Exception {
         run(this::doStart);
         return false;
@@ -54,6 +57,7 @@ abstract class AbstractEndpointStepExecution2 extends GeneralNonBlockingStepExec
     private void doStart() throws Exception {
         KeyMaterialFactory keyMaterialFactory = newKeyMaterialFactory();
         KeyMaterial2 material = keyMaterialFactory.materialize2();
+        materialized(material);
         getContext().newBodyInvoker().
                 withContext(EnvironmentExpander.merge(getContext().get(EnvironmentExpander.class), new Expander2(material))).
                 withCallback(new Callback2(material)).

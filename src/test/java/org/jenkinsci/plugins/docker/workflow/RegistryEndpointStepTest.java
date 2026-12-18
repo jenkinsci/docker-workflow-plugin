@@ -30,6 +30,7 @@ import com.cloudbees.plugins.credentials.domains.Domain;
 import com.cloudbees.plugins.credentials.impl.UsernamePasswordCredentialsImpl;
 import com.google.common.collect.ImmutableSet;
 import edu.umd.cs.findbugs.annotations.NonNull;
+import hudson.FilePath;
 import hudson.Launcher;
 import hudson.LauncherDecorator;
 import hudson.model.Computer;
@@ -71,6 +72,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Set;
 import java.util.logging.Level;
+import net.sf.json.JSONObject;
 import org.apache.commons.text.StringEscapeUtils;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -153,6 +155,54 @@ public class RegistryEndpointStepTest {
         r.assertLogContains("docker login -u me -p ******** https://my-reg:1234", b);
         r.assertLogNotContains("s3cr3t", b);
         });
+    }
+
+    @Issue("https://github.com/jenkinsci/docker-workflow-plugin/issues/628")
+    @Test
+    public void nestedKeepsOuterLogin() throws Throwable {
+        assumeNotWindows();
+
+        rr.then(r -> {
+        IdCredentials registryCredentials = new UsernamePasswordCredentialsImpl(CredentialsScope.GLOBAL, "registryCreds", null, "me", "s3cr3t");
+        CredentialsProvider.lookupStores(r.jenkins).iterator().next().addCredentials(Domain.global(), registryCredentials);
+
+        WorkflowJob p = r.createProject(WorkflowJob.class, "prj");
+        // mockDockerLogin never writes a config, so stand in for the outer login by hand.
+        p.setDefinition(new CpsFlowDefinition(
+                "node {\n" +
+                        "  mockDockerLogin {\n" +
+                        "    withDockerRegistry(url: 'https://repo1.my.com', credentialsId: 'registryCreds') {\n" +
+                        "      writeFile file: \"${env.DOCKER_CONFIG}/config.json\", text: '{\"auths\":{\"repo1.my.com\":{\"auth\":\"b3V0ZXI=\"}}}'\n" +
+                        "      def outer = env.DOCKER_CONFIG\n" +
+                        "      withDockerRegistry(url: 'https://repo2.my.com', credentialsId: 'registryCreds') {\n" +
+                        "        if (env.DOCKER_CONFIG == outer) { error 'expected a separate config' }\n" +
+                        "        echo \"inner config: ${readFile(env.DOCKER_CONFIG + '/config.json')}\"\n" +
+                        "      }\n" +
+                        "    }\n" +
+                        "  }\n" +
+                        "}", true));
+        WorkflowRun b = r.buildAndAssertSuccess(p);
+        // the agent's own ~/.docker/config.json may add other settings, so only look for the carried-over entry
+        r.assertLogContains("\"repo1.my.com\":{\"auth\":\"b3V0ZXI=\"}", b);
+        });
+    }
+
+    @Test
+    public void copyAuthsKeepsExistingEntries() throws Exception {
+        File dir = Files.createTempDirectory("auths").toFile();
+        try {
+            FilePath from = new FilePath(new File(dir, "from.json"));
+            FilePath to = new FilePath(new File(dir, "to.json"));
+            from.write("{\"auths\":{\"a.my.com\":{\"auth\":\"old\"},\"b.my.com\":{\"auth\":\"b\"}}}", "UTF-8");
+            to.write("{\"proxies\":{},\"auths\":{\"a.my.com\":{\"auth\":\"new\"}}}", "UTF-8");
+            RegistryEndpointStep.copyAuths(from, to);
+            JSONObject auths = JSONObject.fromObject(to.readToString()).getJSONObject("auths");
+            assertEquals("new", auths.getJSONObject("a.my.com").getString("auth"));
+            assertEquals("b", auths.getJSONObject("b.my.com").getString("auth"));
+            assertTrue(JSONObject.fromObject(to.readToString()).has("proxies"));
+        } finally {
+            new FilePath(dir).deleteRecursive();
+        }
     }
 
     @Issue("JENKINS-75948")
