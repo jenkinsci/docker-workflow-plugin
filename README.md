@@ -14,6 +14,15 @@ The plugin adds a `docker` global variable to Pipeline scripts and the `docker` 
 - run sidecar containers for tests (`withRun`, `run`)
 - log in to private registries and talk to remote Docker daemons using Jenkins credentials (`withRegistry`, `withServer`)
 
+## Installation and downloads
+
+The plugin is used by close to 90,000 Jenkins installations (see the installs badge above for the live count).
+
+- Install it from **Manage Jenkins > Plugins** by searching for "Docker Pipeline".
+- With the plugin installation manager: `jenkins-plugin-cli --plugins docker-workflow`
+- Download the latest `.hpi` directly: [docker-workflow.hpi](https://updates.jenkins.io/latest/docker-workflow.hpi)
+- All released versions: [update center archive](https://updates.jenkins.io/download/plugins/docker-workflow/)
+
 ## Quick start
 
 Run steps inside a container in Declarative Pipeline:
