@@ -558,4 +558,23 @@ public class DockerDSLTest {
             }
         });
     }
+
+    @Issue("https://github.com/jenkinsci/docker-workflow-plugin/issues/506")
+    @Test public void exists() {
+        story.addStep(new Statement() {
+            @Override public void evaluate() throws Throwable {
+                assumeDocker();
+                WorkflowJob p = story.j.jenkins.createProject(WorkflowJob.class, "prj");
+                p.setDefinition(new CpsFlowDefinition(
+                    "node {\n" +
+                        "  docker.image('busybox').pull()\n" +
+                        "  echo \"busybox exists: ${docker.image('busybox').exists()}\"\n" +
+                        "  echo \"missing image exists: ${docker.image('jenkins-506-missing').exists()}\"\n" +
+                    "}", true));
+                WorkflowRun b = story.j.assertBuildStatusSuccess(p.scheduleBuild2(0));
+                story.j.assertLogContains("busybox exists: true", b);
+                story.j.assertLogContains("missing image exists: false", b);
+            }
+        });
+    }
 }
