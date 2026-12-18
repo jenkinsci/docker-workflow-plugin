@@ -1,4 +1,4 @@
-# Docker Pipeline Plugin
+# Docker Pipeline (docker-workflow plugin)
 
 [![Jenkins Plugin](https://img.shields.io/jenkins/plugin/v/docker-workflow.svg)](https://plugins.jenkins.io/docker-workflow)
 [![Jenkins Plugin Installs](https://img.shields.io/jenkins/plugin/i/docker-workflow.svg?color=blue)](https://plugins.jenkins.io/docker-workflow)
