@@ -581,7 +581,6 @@ public class WithContainerStepTest {
             }
         });
     }
-
     /**
      * Windows image for the tests below, which need a Windows Docker host and an image with Windows PowerShell
      * (or PowerShell 7, with {@code -Ddocker.windows.powershell=pwsh}), so they only run when it is set, e.g.
@@ -654,4 +653,5 @@ public class WithContainerStepTest {
             assertThat(logging.getMessages(), Matchers.hasItem(Matchers.containsString("killed processes in")));
         });
     }
+
 }

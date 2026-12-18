@@ -30,6 +30,7 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import hudson.EnvVars;
 import hudson.FilePath;
 import hudson.Launcher;
+import hudson.Proc;
 import hudson.model.Node;
 import hudson.util.ArgumentListBuilder;
 import hudson.util.VersionNumber;
@@ -94,6 +95,10 @@ public class DockerClient {
     private final @CheckForNull Node node;
     private final @CheckForNull String toolName;
 
+    public static DockerClient create(Launcher launcher, @CheckForNull Node node, @CheckForNull String toolName) {
+        return launcher.isUnix() ? new DockerClient(launcher, node, toolName) : new WindowsDockerClient(launcher, node, toolName);
+    }
+
     public DockerClient(@NonNull Launcher launcher, @CheckForNull Node node, @CheckForNull String toolName) {
         this.launcher = launcher;
         this.node = node;
@@ -147,6 +152,78 @@ public class DockerClient {
             return result.getOut();
         } else {
             throw new IOException(String.format("Failed to run image '%s'. Error: %s", image, result.getErr()));
+        }
+    }
+
+    /** Run a Pipeline process in a container using its original launcher settings. */
+    public Proc exec(Launcher.ProcStarter starter, String executable, String container, @CheckForNull String workspace,
+                     boolean hasWorkdir, boolean hasEnv, Collection<String> environment) throws IOException {
+        ArgumentListBuilder envArgs = new ArgumentListBuilder();
+        if (!hasEnv) {
+            envArgs.add("env");
+        }
+        for (String entry : environment) {
+            if (hasEnv) {
+                envArgs.add("--env");
+            }
+            envArgs.addMasked(quoteExecArgument(entry));
+        }
+        return execWithEnvironment(starter, executable, container, workspace, hasWorkdir, hasEnv, envArgs);
+    }
+
+    protected final Proc execWithEnvironment(Launcher.ProcStarter starter, String executable, String container,
+                                            @CheckForNull String workspace, boolean hasWorkdir, boolean hasEnv,
+                                            ArgumentListBuilder envArgs) throws IOException {
+        ArgumentListBuilder args = new ArgumentListBuilder(executable, "exec");
+        String shellWorkdir = null;
+        FilePath workingDirectory = starter.pwd();
+        if (workspace != null && workingDirectory != null) {
+            String path = workingDirectory.getRemote();
+            if (!path.equals(workspace)) {
+                if (hasWorkdir) {
+                    args.add("--workdir", quoteExecArgument(path));
+                } else {
+                    shellWorkdir = path;
+                }
+                // The Docker exec process itself runs on the agent at the workspace, not at the
+                // container-only working directory used by the nested command.
+                starter.pwd(new FilePath(workingDirectory.getChannel(), workspace));
+            }
+        }
+        if (!hasEnv) {
+            args.add(container);
+        }
+        boolean[] envMasks = envArgs.toMaskArray();
+        List<String> env = envArgs.toList();
+        for (int i = 0; i < env.size(); i++) {
+            args.add(env.get(i), envMasks[i]);
+        }
+        if (hasEnv) {
+            args.add(container);
+        }
+        if (shellWorkdir != null) {
+            String safePath = shellWorkdir.replace("'", "'\"'\"'");
+            args.add("sh", "-c", "cd '" + safePath + "'; exec \"$@\"", "--");
+            addOriginalExecCommand(args, starter);
+        } else {
+            addExecCommand(args, starter);
+        }
+        return launcher.launch(starter.cmds(args.toList()).masks(args.toMaskArray()));
+    }
+
+    protected String quoteExecArgument(String value) {
+        return value;
+    }
+
+    protected void addExecCommand(ArgumentListBuilder args, Launcher.ProcStarter starter) {
+        addOriginalExecCommand(args, starter);
+    }
+
+    private static void addOriginalExecCommand(ArgumentListBuilder args, Launcher.ProcStarter starter) {
+        List<String> commands = starter.cmds();
+        boolean[] masks = starter.masks();
+        for (int i = 0; i < commands.size(); i++) {
+            args.add(commands.get(i), masks != null && masks[i]);
         }
     }
 

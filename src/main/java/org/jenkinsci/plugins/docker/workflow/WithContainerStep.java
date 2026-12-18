@@ -40,7 +40,6 @@ import hudson.model.Computer;
 import hudson.model.Node;
 import hudson.model.Run;
 import hudson.model.TaskListener;
-import hudson.os.WindowsUtil;
 import hudson.slaves.WorkspaceList;
 import hudson.util.VersionNumber;
 import java.util.ArrayList;
@@ -55,7 +54,6 @@ import java.util.Set;
 import java.util.TreeSet;
 import org.jenkinsci.plugins.docker.commons.tools.DockerTool;
 import org.jenkinsci.plugins.docker.workflow.client.DockerClient;
-import org.jenkinsci.plugins.docker.workflow.client.WindowsDockerClient;
 import org.jenkinsci.plugins.workflow.steps.AbstractStepDescriptorImpl;
 import org.jenkinsci.plugins.workflow.steps.AbstractStepExecutionImpl;
 import org.jenkinsci.plugins.workflow.steps.AbstractStepImpl;
@@ -77,7 +75,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import java.util.stream.Collectors;
 
 public class WithContainerStep extends AbstractStepImpl {
     
@@ -208,9 +205,7 @@ public class WithContainerStep extends AbstractStepImpl {
             workspace.mkdirs(); // otherwise it may be owned by root when created for -v
             String ws = getPath(workspace);
             toolName = step.toolName;
-            DockerClient dockerClient = launcher.isUnix()
-                ? new DockerClient(launcher, node, toolName)
-                : new WindowsDockerClient(launcher, node, toolName);
+            DockerClient dockerClient = DockerClient.create(launcher, node, toolName);
 
             VersionNumber dockerVersion = dockerClient.version();
             if (dockerVersion != null) {
@@ -372,6 +367,7 @@ public class WithContainerStep extends AbstractStepImpl {
 
         @NonNull
         @Override public Launcher decorate(@NonNull final Launcher launcher, @NonNull final Node node) {
+            DockerClient client = DockerClient.create(launcher, node, toolName);
             return new Launcher.DecoratedLauncher(launcher) {
                 @Override public Proc launch(Launcher.ProcStarter starter) throws IOException {
                     String executable;
@@ -380,31 +376,6 @@ public class WithContainerStep extends AbstractStepImpl {
                     } catch (InterruptedException x) {
                         throw new IOException(x);
                     }
-                    List<String> prefix = new ArrayList<>(Arrays.asList(executable, "exec"));
-                    List<Boolean> masksPrefixList = new ArrayList<>(Arrays.asList(false, false));
-                    if (ws != null) {
-                        FilePath cwd = starter.pwd();
-                        if (cwd != null) {
-                            String path = cwd.getRemote();
-                            if (!path.equals(ws)) {
-                                if (hasWorkdir) {
-                                    prefix.add("--workdir");
-                                    masksPrefixList.add(false);
-                                    if (super.isUnix()) {
-                                        prefix.add(path);
-                                    } else {
-                                        prefix.add(WindowsUtil.quoteArgument(path));
-                                    }
-                                    masksPrefixList.add(false);
-                                } else {
-                                    String safePath = path.replace("'", "'\"'\"'");
-                                    starter.cmds().addAll(0, Arrays.asList("sh", "-c", "cd '" + safePath + "'; exec \"$@\"", "--"));
-                                }
-                                // Both reach path in the container; docker exec itself runs on the host, where it may not exist.
-                                starter.pwd(new FilePath(cwd.getChannel(), ws));
-                            }
-                        }
-                    } // otherwise we are loading an old serialized Decorator
                     Set<String> envReduced = new TreeSet<String>(Arrays.asList(starter.envs()));
                     envReduced.removeAll(Arrays.asList(envHost));
 
@@ -417,65 +388,6 @@ public class WithContainerStep extends AbstractStepImpl {
                         }
                     }
                     LOGGER.log(Level.FINE, "(exec) reduced environment: {0}", envReduced);
-                    if (hasEnv) {
-                        for (String e : envReduced) {
-                            prefix.add("--env");
-                            masksPrefixList.add(false);
-                            if (super.isUnix()) {
-                                prefix.add(e);
-                            } else {
-                                prefix.add(WindowsUtil.quoteArgument(e));
-                            }
-                            masksPrefixList.add(true);
-                        }
-                        prefix.add(container);
-                        masksPrefixList.add(false);
-                    } else {
-                        prefix.add(container);
-                        masksPrefixList.add(false);
-                        prefix.add("env");
-                        masksPrefixList.add(false);
-                        if (super.isUnix()) {
-                            prefix.addAll(envReduced);
-                        } else {
-                            prefix.addAll(envReduced.stream()
-                                                    .map(v -> WindowsUtil.quoteArgument(v))
-                                                    .collect(Collectors.toList()));
-                        }
-                        masksPrefixList.addAll(envReduced.stream()
-                                                         .map(v -> true)
-                                                         .collect(Collectors.toList()));
-                    }
-
-                    boolean[] originalMasks = starter.masks();
-                    if (originalMasks == null) {
-                        originalMasks = new boolean[starter.cmds().size()];
-                    }
-
-                    List<String> cmds = new ArrayList<>();
-                    cmds.addAll(prefix);
-
-                    if (!super.isUnix() && starter.cmds().size() >= 3 && "cmd".equals(starter.cmds().get(0)) && "/c".equalsIgnoreCase(starter.cmds().get(1))) {
-                        // JENKINS-75102 Docker exec on Windows processes character escaping differently.
-                        // Modify launch to work with special characters in a way that docker exec can handle.
-                        cmds.addAll(starter.cmds().subList(0, 2));
-                        cmds.add("call");
-                        cmds.addAll(starter.cmds().subList(2, starter.cmds().size()).stream()
-                            .map(cmd -> cmd.replaceAll("\"\"(.*)\"\"", "\"$1\"")).collect(Collectors.toList()));
-                    } else {
-                        cmds.addAll(starter.cmds());
-                    }
-                    starter.cmds(cmds);
-
-                    boolean[] masks = new boolean[originalMasks.length + prefix.size()];
-                    boolean[] masksPrefix = new boolean[masksPrefixList.size()];
-                    for (int i = 0; i < masksPrefix.length; i++) {
-                        masksPrefix[i] = masksPrefixList.get(i);
-                    }
-                    System.arraycopy(masksPrefix, 0, masks, 0, masksPrefix.length);
-                    System.arraycopy(originalMasks, 0, masks, prefix.size(), originalMasks.length);
-                    starter.masks(masks);
-
                     // Steps such as sshagent launch without the build environment, which docker exec still needs to reach the right daemon.
                     if (dockerEnv != null && dockerEnv.length > 0) {
                         List<String> envs = new ArrayList<>(Arrays.asList(starter.envs()));
@@ -487,8 +399,7 @@ public class WithContainerStep extends AbstractStepImpl {
                         }
                         starter.envs(envs.toArray(new String[0]));
                     }
-
-                    return super.launch(starter);
+                    return client.exec(starter, executable, container, ws, hasWorkdir, hasEnv, envReduced);
                 }
                 @Override public void kill(Map<String,String> modelEnvVars) throws IOException, InterruptedException {
                     if (!super.isUnix()) {
