@@ -23,6 +23,14 @@
  */
 package org.jenkinsci.plugins.docker.workflow;
 
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.jenkinsci.plugins.docker.workflow.DockerTestUtil.assumeNotWindows;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import com.cloudbees.plugins.credentials.CredentialsProvider;
 import com.cloudbees.plugins.credentials.CredentialsScope;
 import com.cloudbees.plugins.credentials.common.IdCredentials;
@@ -38,9 +46,19 @@ import hudson.model.Item;
 import hudson.model.Node;
 import hudson.model.Result;
 import hudson.model.User;
+import java.io.File;
+import java.io.Serial;
+import java.io.Serializable;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.Set;
+import java.util.logging.Level;
 import jenkins.model.Jenkins;
 import jenkins.security.QueueItemAuthenticatorConfiguration;
+import net.sf.json.JSONObject;
+import org.apache.commons.text.StringEscapeUtils;
 import org.jenkinsci.plugins.docker.commons.credentials.DockerRegistryEndpoint;
+import org.jenkinsci.plugins.structs.describable.DescribableModel;
 import org.jenkinsci.plugins.workflow.cps.CpsFlowDefinition;
 import org.jenkinsci.plugins.workflow.cps.SnippetizerTester;
 import org.jenkinsci.plugins.workflow.job.WorkflowJob;
@@ -52,48 +70,33 @@ import org.jenkinsci.plugins.workflow.steps.StepConfigTester;
 import org.jenkinsci.plugins.workflow.steps.StepContext;
 import org.jenkinsci.plugins.workflow.steps.StepDescriptor;
 import org.jenkinsci.plugins.workflow.steps.StepExecution;
-
-import static org.jenkinsci.plugins.docker.workflow.DockerTestUtil.assumeNotWindows;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertTrue;
-
-import org.junit.Rule;
-import org.junit.Test;
+import org.jenkinsci.plugins.workflow.support.pickles.FilePathPickle;
+import org.jenkinsci.plugins.workflow.test.steps.SemaphoreStep;
+import org.junit.jupiter.api.AutoClose;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.jvnet.hudson.test.Issue;
+import org.jvnet.hudson.test.LogRecorder;
 import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.MockQueueItemAuthenticator;
 import org.jvnet.hudson.test.TestExtension;
+import org.jvnet.hudson.test.junit.jupiter.BuildWatcherExtension;
+import org.jvnet.hudson.test.junit.jupiter.JenkinsSessionExtension;
 import org.kohsuke.stapler.DataBoundConstructor;
-
-import java.io.File;
-import java.io.Serializable;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.util.Set;
-import java.util.logging.Level;
-import net.sf.json.JSONObject;
-import org.apache.commons.text.StringEscapeUtils;
-import static org.hamcrest.MatcherAssert.assertThat;
-import static org.hamcrest.Matchers.containsString;
-import static org.hamcrest.Matchers.not;
-import org.jenkinsci.plugins.structs.describable.DescribableModel;
-import org.jenkinsci.plugins.workflow.support.pickles.FilePathPickle;
-import org.jenkinsci.plugins.workflow.test.steps.SemaphoreStep;
-import org.junit.ClassRule;
-import org.jvnet.hudson.test.BuildWatcher;
-import org.jvnet.hudson.test.JenkinsSessionRule;
-import org.jvnet.hudson.test.LoggerRule;
 import test.ssh_agent.OutboundAgent;
 
-public class RegistryEndpointStepTest {
+class RegistryEndpointStepTest {
 
-    @Rule public final JenkinsSessionRule rr = new JenkinsSessionRule();
-    @Rule public LoggerRule logging = new LoggerRule();
-    @ClassRule public static BuildWatcher bw = new BuildWatcher();
+    @RegisterExtension
+    private final JenkinsSessionExtension rr = new JenkinsSessionExtension();
+    @AutoClose
+    private final LogRecorder logging = new LogRecorder();
+    @RegisterExtension
+    private static final BuildWatcherExtension bw = new BuildWatcherExtension();
 
     @Issue("JENKINS-51395")
-    @Test public void configRoundTrip() throws Throwable {
+    @Test
+    void configRoundTrip() throws Throwable {
         logging.record(DescribableModel.class, Level.FINE);
         rr.then(r -> {
         { // Recommended syntax.
@@ -135,7 +138,7 @@ public class RegistryEndpointStepTest {
     }
 
     @Test
-    public void stepExecutionWithCredentials() throws Throwable {
+    void stepExecutionWithCredentials() throws Throwable {
         assumeNotWindows();
 
         rr.then(r -> {
@@ -144,12 +147,13 @@ public class RegistryEndpointStepTest {
 
         WorkflowJob p = r.createProject(WorkflowJob.class, "prj");
         p.setDefinition(new CpsFlowDefinition(
-                "node {\n" +
-                        "  mockDockerLogin {\n" +
-                        "    withDockerRegistry(url: 'https://my-reg:1234', credentialsId: 'registryCreds') {\n" +
-                        "    }\n" +
-                        "  }\n" +
-                        "}", true));
+            """
+                node {
+                  mockDockerLogin {
+                    withDockerRegistry(url: 'https://my-reg:1234', credentialsId: 'registryCreds') {
+                    }
+                  }
+                }""", true));
         WorkflowRun b = r.buildAndAssertSuccess(p);
         r.assertBuildStatusSuccess(r.waitForCompletion(b));
         r.assertLogContains("docker login -u me -p ******** https://my-reg:1234", b);
@@ -159,7 +163,7 @@ public class RegistryEndpointStepTest {
 
     @Issue("https://github.com/jenkinsci/docker-workflow-plugin/issues/628")
     @Test
-    public void nestedKeepsOuterLogin() throws Throwable {
+    void nestedKeepsOuterLogin() throws Throwable {
         assumeNotWindows();
 
         rr.then(r -> {
@@ -169,18 +173,19 @@ public class RegistryEndpointStepTest {
         WorkflowJob p = r.createProject(WorkflowJob.class, "prj");
         // mockDockerLogin never writes a config, so stand in for the outer login by hand.
         p.setDefinition(new CpsFlowDefinition(
-                "node {\n" +
-                        "  mockDockerLogin {\n" +
-                        "    withDockerRegistry(url: 'https://repo1.my.com', credentialsId: 'registryCreds') {\n" +
-                        "      writeFile file: \"${env.DOCKER_CONFIG}/config.json\", text: '{\"auths\":{\"repo1.my.com\":{\"auth\":\"b3V0ZXI=\"}}}'\n" +
-                        "      def outer = env.DOCKER_CONFIG\n" +
-                        "      withDockerRegistry(url: 'https://repo2.my.com', credentialsId: 'registryCreds') {\n" +
-                        "        if (env.DOCKER_CONFIG == outer) { error 'expected a separate config' }\n" +
-                        "        echo \"inner config: ${readFile(env.DOCKER_CONFIG + '/config.json')}\"\n" +
-                        "      }\n" +
-                        "    }\n" +
-                        "  }\n" +
-                        "}", true));
+            """
+                node {
+                  mockDockerLogin {
+                    withDockerRegistry(url: 'https://repo1.my.com', credentialsId: 'registryCreds') {
+                      writeFile file: "${env.DOCKER_CONFIG}/config.json", text: '{"auths":{"repo1.my.com":{"auth":"b3V0ZXI="}}}'
+                      def outer = env.DOCKER_CONFIG
+                      withDockerRegistry(url: 'https://repo2.my.com', credentialsId: 'registryCreds') {
+                        if (env.DOCKER_CONFIG == outer) { error 'expected a separate config' }
+                        echo "inner config: ${readFile(env.DOCKER_CONFIG + '/config.json')}"
+                      }
+                    }
+                  }
+                }""", true));
         WorkflowRun b = r.buildAndAssertSuccess(p);
         // the agent's own ~/.docker/config.json may add other settings, so only look for the carried-over entry
         r.assertLogContains("\"repo1.my.com\":{\"auth\":\"b3V0ZXI=\"}", b);
@@ -188,7 +193,7 @@ public class RegistryEndpointStepTest {
     }
 
     @Test
-    public void copyAuthsKeepsExistingEntries() throws Exception {
+    void copyAuthsKeepsExistingEntries() throws Exception {
         File dir = Files.createTempDirectory("auths").toFile();
         try {
             FilePath from = new FilePath(new File(dir, "from.json"));
@@ -207,7 +212,7 @@ public class RegistryEndpointStepTest {
 
     @Issue("JENKINS-75948")
     @Test
-    public void dockerFromBuildPath() throws Throwable {
+    void dockerFromBuildPath() throws Throwable {
         assumeNotWindows();
 
         rr.then(r -> {
@@ -236,7 +241,7 @@ public class RegistryEndpointStepTest {
     }
 
     @Test
-    public void stepExecutionWithCredentialsAndQueueItemAuthenticator() throws Throwable {
+    void stepExecutionWithCredentialsAndQueueItemAuthenticator() throws Throwable {
         assumeNotWindows();
 
         rr.then(r -> {
@@ -252,12 +257,13 @@ public class RegistryEndpointStepTest {
         IdCredentials registryCredentials = new UsernamePasswordCredentialsImpl(CredentialsScope.GLOBAL, "registryCreds", null, "me", "s3cr3t");
         CredentialsProvider.lookupStores(r.jenkins).iterator().next().addCredentials(Domain.global(), registryCredentials);
 
-        String script = "node {\n" +
-                "  mockDockerLogin {\n" +
-                "    withDockerRegistry(url: 'https://my-reg:1234', credentialsId: 'registryCreds') {\n" +
-                "    }\n" +
-                "  }\n" +
-                "}";
+            String script = """
+                node {
+                  mockDockerLogin {
+                    withDockerRegistry(url: 'https://my-reg:1234', credentialsId: 'registryCreds') {
+                    }
+                  }
+                }""";
         WorkflowJob p1 = r.createProject(WorkflowJob.class, "prj1");
         p1.setDefinition(new CpsFlowDefinition(script, true));
         WorkflowJob p2 = r.createProject(WorkflowJob.class, "prj2");
@@ -282,7 +288,8 @@ public class RegistryEndpointStepTest {
     }
 
     @Issue("JENKINS-75679")
-    @Test public void noFilePathPickle() throws Throwable {
+    @Test
+    void noFilePathPickle() throws Throwable {
         try (var agent = new OutboundAgent()) {
             var connectionDetails = agent.start();
             rr.then(r -> {
@@ -327,6 +334,8 @@ public class RegistryEndpointStepTest {
         }
 
         public static class Execution extends StepExecution {
+
+            @Serial
             private static final long serialVersionUID = 1;
 
             private final transient MockLauncherStep step;
@@ -350,6 +359,8 @@ public class RegistryEndpointStepTest {
             }
         }
         private static class Decorator extends LauncherDecorator implements Serializable {
+
+            @Serial
             private static final long serialVersionUID = 1;
             @NonNull
             @Override public Launcher decorate(@NonNull Launcher launcher, @NonNull Node node) {

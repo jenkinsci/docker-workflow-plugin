@@ -23,17 +23,20 @@
  */
 package org.jenkinsci.plugins.docker.workflow;
 
+import static org.jenkinsci.plugins.docker.workflow.DockerTestUtil.assumeNotWindows;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+
 import com.cloudbees.plugins.credentials.CredentialsProvider;
 import com.cloudbees.plugins.credentials.CredentialsScope;
 import com.cloudbees.plugins.credentials.common.IdCredentials;
 import com.cloudbees.plugins.credentials.domains.Domain;
-import java.util.Collections;
-import java.util.Map;
-import java.util.TreeMap;
-
 import hudson.model.Computer;
 import hudson.model.Item;
 import hudson.model.User;
+import java.util.Collections;
+import java.util.Map;
+import java.util.TreeMap;
 import jenkins.model.Jenkins;
 import jenkins.security.QueueItemAuthenticatorConfiguration;
 import org.jenkinsci.plugins.docker.commons.credentials.DockerServerCredentials;
@@ -44,33 +47,31 @@ import org.jenkinsci.plugins.workflow.job.WorkflowRun;
 import org.jenkinsci.plugins.workflow.steps.StepConfigTester;
 import org.jenkinsci.plugins.workflow.structs.DescribableHelper;
 import org.jenkinsci.plugins.workflow.test.steps.SemaphoreStep;
-import org.junit.Test;
-
-import static org.jenkinsci.plugins.docker.workflow.DockerTestUtil.assumeNotWindows;
-import static org.junit.Assert.*;
-import org.junit.ClassRule;
-import org.junit.Rule;
-import org.junit.runners.model.Statement;
-import org.jvnet.hudson.test.BuildWatcher;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.MockQueueItemAuthenticator;
-import org.jvnet.hudson.test.RestartableJenkinsRule;
+import org.jvnet.hudson.test.junit.jupiter.BuildWatcherExtension;
+import org.jvnet.hudson.test.junit.jupiter.JenkinsSessionExtension;
 
-public class ServerEndpointStepTest {
+class ServerEndpointStepTest {
 
-    @ClassRule public static BuildWatcher buildWatcher = new BuildWatcher();
-    @Rule public RestartableJenkinsRule story = new RestartableJenkinsRule();
+    @RegisterExtension
+    private static final BuildWatcherExtension buildWatcher = new BuildWatcherExtension();
+    @RegisterExtension
+    private final JenkinsSessionExtension story = new JenkinsSessionExtension();
 
-    @Test public void configRoundTrip() {
-        story.addStep(new Statement() {
-            @Override public void evaluate() throws Throwable {
+    @Test
+    void configRoundTrip() throws Throwable {
+        story.then(j -> {
                 IdCredentials serverCredentials = new DockerServerCredentials(CredentialsScope.GLOBAL, "serverCreds", null, "clientKey", "clientCertificate", "serverCaCertificate");
-                CredentialsProvider.lookupStores(story.j.jenkins).iterator().next().addCredentials(Domain.global(), serverCredentials);
-                StepConfigTester sct = new StepConfigTester(story.j);
-                Map<String,Object> serverConfig = new TreeMap<String,Object>();
+            CredentialsProvider.lookupStores(j.jenkins).iterator().next()
+                .addCredentials(Domain.global(), serverCredentials);
+            StepConfigTester sct = new StepConfigTester(j);
+            Map<String, Object> serverConfig = new TreeMap<>();
                 serverConfig.put("uri", "tcp://host:2375");
                 serverConfig.put("credentialsId", serverCredentials.getId());
-                Map<String,Object> config = Collections.<String,Object>singletonMap("server", serverConfig);
+            Map<String, Object> config = Collections.singletonMap("server", serverConfig);
                 ServerEndpointStep step = DescribableHelper.instantiate(ServerEndpointStep.class, config);
                 step = sct.configRoundTrip(step);
                 DockerServerEndpoint server = step.getServer();
@@ -78,93 +79,96 @@ public class ServerEndpointStepTest {
                 assertEquals("tcp://host:2375", server.getUri());
                 assertEquals(serverCredentials.getId(), server.getCredentialsId());
                 assertEquals(config, DescribableHelper.uninstantiate(step));
-           }
         });
     }
 
-    @Test public void variables() {
-        story.addStep(new Statement() {
-            @Override public void evaluate() throws Throwable {
+    @Test
+    void variables() throws Throwable {
+        story.then(j -> {
                 assumeNotWindows();
 
-                WorkflowJob p = story.j.jenkins.createProject(WorkflowJob.class, "prj");
+            WorkflowJob p = j.jenkins.createProject(WorkflowJob.class, "prj");
                 p.setDefinition(new CpsFlowDefinition(
-                    "node {\n" +
-                    "  withDockerServer(server: [uri: 'tcp://host:1234']) {\n" +
-                    "    semaphore 'wait'\n" +
-                    "    sh 'echo would be connecting to $DOCKER_HOST'\n" +
-                    "  }\n" +
-                    "}", true));
+                    """
+                        node {
+                          withDockerServer(server: [uri: 'tcp://host:1234']) {
+                            semaphore 'wait'
+                            sh 'echo would be connecting to $DOCKER_HOST'
+                          }
+                        }""", true));
                 WorkflowRun b = p.scheduleBuild2(0).waitForStart();
                 SemaphoreStep.waitForStart("wait/1", b);
-            }
         });
-        story.addStep(new Statement() {
-            @Override public void evaluate() throws Throwable {
+        story.then(j -> {
                 SemaphoreStep.success("wait/1", null);
-                WorkflowJob p = story.j.jenkins.getItemByFullName("prj", WorkflowJob.class);
+            WorkflowJob p = j.jenkins.getItemByFullName("prj", WorkflowJob.class);
                 WorkflowRun b = p.getLastBuild();
-                story.j.assertLogContains("would be connecting to tcp://host:1234", story.j.assertBuildStatusSuccess(story.j.waitForCompletion(b)));
-                story.j.assertLogContains("Using Docker host tcp://host:1234", b);
-            }
+            j.assertLogContains("would be connecting to tcp://host:1234",
+                j.assertBuildStatusSuccess(j.waitForCompletion(b)));
+            j.assertLogContains("Using Docker host tcp://host:1234", b);
         });
     }
 
-    @Test public void withoutPassword() {
+    @Test
+    void withoutPassword() {
         assertEquals("tcp://me:****@host:2376", ServerEndpointStep.withoutPassword("tcp://me:s3cr3t@host:2376"));
         assertEquals("tcp://host:2376", ServerEndpointStep.withoutPassword("tcp://host:2376"));
         assertEquals("unix:///var/run/docker.sock", ServerEndpointStep.withoutPassword("unix:///var/run/docker.sock"));
         assertEquals("ssh://me@host", ServerEndpointStep.withoutPassword("ssh://me@host"));
     }
 
-    @Test public void stepExecutionWithCredentials() {
-        story.addStep(new Statement() {
-            @Override public void evaluate() throws Throwable {
+    @Test
+    void stepExecutionWithCredentials() throws Throwable {
+        story.then(j -> {
                 assumeNotWindows();
                 IdCredentials serverCredentials = new DockerServerCredentials(CredentialsScope.GLOBAL, "serverCreds", null, "clientKey", "clientCertificate", "serverCaCertificate");
-                CredentialsProvider.lookupStores(story.j.jenkins).iterator().next().addCredentials(Domain.global(), serverCredentials);
-                WorkflowJob p = story.j.jenkins.createProject(WorkflowJob.class, "prj");
+            CredentialsProvider.lookupStores(j.jenkins).iterator().next()
+                .addCredentials(Domain.global(), serverCredentials);
+            WorkflowJob p = j.jenkins.createProject(WorkflowJob.class, "prj");
                 p.setDefinition(new CpsFlowDefinition(
-                        "node {\n" +
-                                "  withDockerServer(server: [uri: 'tcp://host:1234', credentialsId: 'serverCreds']) {\n" +
-                                "    sh 'echo would be connecting to $DOCKER_HOST'\n" +
-                                "    sh 'echo DOCKER_TLS_VERIFY=$DOCKER_TLS_VERIFY'\n" +
-                                "    sh 'echo DOCKER_CERT_PATH=$DOCKER_CERT_PATH is not empty'\n" +
-                                "  }\n" +
-                                "}", true));
-                WorkflowRun b = story.j.buildAndAssertSuccess(p);
-                story.j.assertLogContains("would be connecting to tcp://host:1234", b);
-                story.j.assertLogContains("DOCKER_TLS_VERIFY=1", b);
-                story.j.assertLogNotContains("DOCKER_CERT_PATH= is not empty", b);
-            }
+                    """
+                        node {
+                          withDockerServer(server: [uri: 'tcp://host:1234', credentialsId: 'serverCreds']) {
+                            sh 'echo would be connecting to $DOCKER_HOST'
+                            sh 'echo DOCKER_TLS_VERIFY=$DOCKER_TLS_VERIFY'
+                            sh 'echo DOCKER_CERT_PATH=$DOCKER_CERT_PATH is not empty'
+                          }
+                        }""", true));
+            WorkflowRun b = j.buildAndAssertSuccess(p);
+            j.assertLogContains("would be connecting to tcp://host:1234", b);
+            j.assertLogContains("DOCKER_TLS_VERIFY=1", b);
+            j.assertLogNotContains("DOCKER_CERT_PATH= is not empty", b);
         });
     }
-    
-    @Test public void stepExecutionWithCredentialsAndQueueItemAuthenticator() throws Exception {
+
+    @Test
+    void stepExecutionWithCredentialsAndQueueItemAuthenticator() throws Throwable {
         assumeNotWindows();
-        story.then(r -> {
-            story.j.getInstance().setSecurityRealm(story.j.createDummySecurityRealm());
+        story.then(j -> {
+            j.getInstance().setSecurityRealm(j.createDummySecurityRealm());
             MockAuthorizationStrategy auth = new MockAuthorizationStrategy()
                     .grant(Jenkins.READ).everywhere().to("alice", "bob")
                     .grant(Computer.BUILD).everywhere().to("alice", "bob")
                     // Item.CONFIGURE implies Credentials.USE_ITEM, which is what CredentialsProvider.findCredentialById
                     // uses when determining whether to include item-scope credentials in the search.
                     .grant(Item.CONFIGURE).everywhere().to("alice");
-            story.j.getInstance().setAuthorizationStrategy(auth);
+            j.getInstance().setAuthorizationStrategy(auth);
 
             IdCredentials serverCredentials = new DockerServerCredentials(CredentialsScope.GLOBAL, "serverCreds", null, "clientKey", "clientCertificate", "serverCaCertificate");
-            CredentialsProvider.lookupStores(story.j.jenkins).iterator().next().addCredentials(Domain.global(), serverCredentials);
+            CredentialsProvider.lookupStores(j.jenkins).iterator().next()
+                .addCredentials(Domain.global(), serverCredentials);
 
-            String script = "node {\n" +
-                    "  withDockerServer(server: [uri: 'tcp://host:1234', credentialsId: 'serverCreds']) {\n" +
-                    "    sh 'echo would be connecting to $DOCKER_HOST'\n" +
-                    "    sh 'echo DOCKER_TLS_VERIFY=$DOCKER_TLS_VERIFY'\n" +
-                    "    sh 'echo DOCKER_CERT_PATH=$DOCKER_CERT_PATH is not empty'\n" +
-                    "  }\n" +
-                    "}";
-            WorkflowJob p1 = story.j.jenkins.createProject(WorkflowJob.class, "prj1");
+            String script = """
+                node {
+                  withDockerServer(server: [uri: 'tcp://host:1234', credentialsId: 'serverCreds']) {
+                    sh 'echo would be connecting to $DOCKER_HOST'
+                    sh 'echo DOCKER_TLS_VERIFY=$DOCKER_TLS_VERIFY'
+                    sh 'echo DOCKER_CERT_PATH=$DOCKER_CERT_PATH is not empty'
+                  }
+                }""";
+            WorkflowJob p1 = j.jenkins.createProject(WorkflowJob.class, "prj1");
             p1.setDefinition(new CpsFlowDefinition(script, true));
-            WorkflowJob p2 = story.j.jenkins.createProject(WorkflowJob.class, "prj2");
+            WorkflowJob p2 = j.jenkins.createProject(WorkflowJob.class, "prj2");
             p2.setDefinition(new CpsFlowDefinition(script, true));
 
             QueueItemAuthenticatorConfiguration.get()
@@ -177,16 +181,16 @@ public class ServerEndpointStepTest {
                                     p2.getFullName(), User.getById("bob", true).impersonate2()));
 
             // Alice has Credentials.USE_ITEM permission and should be able to use the credential.
-            WorkflowRun b1 = story.j.buildAndAssertSuccess(p1);
-            story.j.assertLogContains("would be connecting to tcp://host:1234", b1);
-            story.j.assertLogContains("DOCKER_TLS_VERIFY=1", b1);
-            story.j.assertLogNotContains("DOCKER_CERT_PATH= is not empty", b1);
+            WorkflowRun b1 = j.buildAndAssertSuccess(p1);
+            j.assertLogContains("would be connecting to tcp://host:1234", b1);
+            j.assertLogContains("DOCKER_TLS_VERIFY=1", b1);
+            j.assertLogNotContains("DOCKER_CERT_PATH= is not empty", b1);
 
             // Bob does not have Credentials.USE_ITEM permission and should not be able to use the credential.
-            WorkflowRun b2 = story.j.buildAndAssertSuccess(p2);
-            story.j.assertLogContains("would be connecting to tcp://host:1234", b2);
-            story.j.assertLogContains("DOCKER_TLS_VERIFY=\n", b2);
-            story.j.assertLogContains("DOCKER_CERT_PATH= is not empty", b2);
+            WorkflowRun b2 = j.buildAndAssertSuccess(p2);
+            j.assertLogContains("would be connecting to tcp://host:1234", b2);
+            j.assertLogContains("DOCKER_TLS_VERIFY=\n", b2);
+            j.assertLogContains("DOCKER_CERT_PATH= is not empty", b2);
         });
     }
 

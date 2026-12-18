@@ -1,18 +1,16 @@
 package org.jenkinsci.plugins.docker.workflow.client;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import hudson.EnvVars;
 import hudson.Launcher;
 import hudson.Proc;
 import hudson.model.TaskListener;
 import hudson.util.StreamTaskListener;
-import org.jenkinsci.plugins.docker.commons.fingerprint.ContainerRecord;
-import org.jenkinsci.plugins.docker.workflow.DockerTestUtil;
-import org.junit.jupiter.api.BeforeEach;
-
-import static org.junit.jupiter.api.Assertions.*;
-
-import org.junit.jupiter.api.Test;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -21,6 +19,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import org.jenkinsci.plugins.docker.commons.fingerprint.ContainerRecord;
+import org.jenkinsci.plugins.docker.workflow.DockerTestUtil;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 class WindowsDockerClientTest {
 
@@ -64,7 +66,7 @@ class WindowsDockerClientTest {
     }
 
     @Test
-    public void test_run_user_args_last() throws Exception {
+    void test_run_user_args_last() throws Exception {
         List<String> launched = new ArrayList<>();
         Launcher launcher = new Launcher.DummyLauncher(StreamTaskListener.fromStderr()) {
             @Override public Proc launch(ProcStarter starter) throws IOException {
@@ -81,10 +83,12 @@ class WindowsDockerClientTest {
             }
         };
         new WindowsDockerClient(launcher, null, null).run(new EnvVars(), "img", "-w C:/other", "C:/ws",
-                Collections.singletonMap("C:/ws", "C:/ws"), Collections.<String>emptyList(), new EnvVars(), "", "cmd.exe");
+            Collections.singletonMap("C:/ws", "C:/ws"), Collections.emptyList(), new EnvVars(), "",
+            "cmd.exe");
         // user args come right before the image, after the step's own -w/-v, so they win
         int image = launched.indexOf("img");
-        Assert.assertEquals(Arrays.asList("-w", "C:/other", "img", "cmd.exe"), launched.subList(image - 2, launched.size()));
-        Assert.assertTrue(launched.indexOf("C:/ws") < image - 2);
+        assertEquals(Arrays.asList("-w", "C:/other", "img", "cmd.exe"),
+            launched.subList(image - 2, launched.size()));
+        assertTrue(launched.indexOf("C:/ws") < image - 2);
     }
 }

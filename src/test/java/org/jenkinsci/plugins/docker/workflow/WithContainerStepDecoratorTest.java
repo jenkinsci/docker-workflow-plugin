@@ -4,7 +4,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
-import static org.junit.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import hudson.EnvVars;
 import hudson.FilePath;
@@ -18,58 +18,72 @@ import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import org.junit.Rule;
-import org.junit.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.Issue;
 import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 
 /**
  * The {@code docker exec} command line {@link WithContainerStep}'s launcher builds, without a container engine.
  */
-public class WithContainerStepDecoratorTest {
+@WithJenkins
+class WithContainerStepDecoratorTest {
 
-    @Rule public JenkinsRule r = new JenkinsRule();
+    private JenkinsRule r;
 
     private static final String WS = "/ws";
     private static final String DIR = "/only-in-container";
 
-    @Test public void podmanUsesWorkdir() throws Exception {
+    @BeforeEach
+    void setUp(JenkinsRule rule) {
+        r = rule;
+    }
+
+    @Test
+    void podmanUsesWorkdir() throws Exception {
         Launched l = launch(new VersionNumber("4.9.3"), true, DIR);
         assertEquals(List.of("docker", "exec", "--workdir", DIR, "c1", "pwd"), withoutEnv(l.cmds));
         assertEquals(WS, l.pwd);
     }
 
-    @Test public void podmanUsesEnv() throws Exception {
+    @Test
+    void podmanUsesEnv() throws Exception {
         assertThat(launch(new VersionNumber("4.9.3"), true, DIR).cmds, hasItem("--env"));
     }
 
-    @Test public void podmanBefore1UsesCd() throws Exception {
+    @Test
+    void podmanBefore1UsesCd() throws Exception {
         Launched l = launch(new VersionNumber("0.12.1"), true, DIR);
         assertThat(l.cmds, not(hasItem("--workdir")));
         assertEquals(List.of("sh", "-c", "cd '" + DIR + "'; exec \"$@\"", "--", "pwd"), l.cmds.subList(l.cmds.indexOf("c1") + 1, l.cmds.size()));
         assertEquals(WS, l.pwd);
     }
 
-    @Test public void dockerUsesWorkdirFrom17_12() throws Exception {
+    @Test
+    void dockerUsesWorkdirFrom17_12() throws Exception {
         Launched l = launch(new VersionNumber("17.12.0"), false, DIR);
         assertEquals(List.of("docker", "exec", "--workdir", DIR, "c1", "pwd"), withoutEnv(l.cmds));
         assertEquals(WS, l.pwd);
     }
 
-    @Test public void dockerBefore17_12UsesCd() throws Exception {
+    @Test
+    void dockerBefore17_12UsesCd() throws Exception {
         Launched l = launch(new VersionNumber("17.11.0"), false, DIR);
         assertThat(l.cmds, not(hasItem("--workdir")));
         assertThat(l.cmds.subList(l.cmds.indexOf("c1") + 1, l.cmds.size()), contains("sh", "-c", "cd '" + DIR + "'; exec \"$@\"", "--", "pwd"));
         assertEquals(WS, l.pwd);
     }
 
-    @Test public void workspaceItselfNeedsNothing() throws Exception {
+    @Test
+    void workspaceItselfNeedsNothing() throws Exception {
         Launched l = launch(new VersionNumber("4.9.3"), true, WS);
         assertEquals(List.of("docker", "exec", "c1", "pwd"), withoutEnv(l.cmds));
         assertEquals(WS, l.pwd);
     }
 
-    @Test public void emptyEnvNameIsDropped() throws Exception {
+    @Test
+    void emptyEnvNameIsDropped() throws Exception {
         Launched l = launch(new VersionNumber("17.12.0"), false, WS, new EnvVars(), "=build", "=");
         assertThat(l.cmds, hasItem("FOO=bar"));
         assertThat(l.cmds, not(hasItem("=build")));
@@ -77,7 +91,8 @@ public class WithContainerStepDecoratorTest {
     }
 
     @Issue("JENKINS-75610")
-    @Test public void dockerHostAddedForStepsWithoutIt() throws Exception {
+    @Test
+    void dockerHostAddedForStepsWithoutIt() throws Exception {
         EnvVars dockerEnv = new EnvVars("DOCKER_HOST", "tcp://remote:2376");
         Launched l = launch(new VersionNumber("17.12.0"), false, WS, dockerEnv);
         assertThat(l.envs, hasItem("DOCKER_HOST=tcp://remote:2376"));
@@ -86,7 +101,8 @@ public class WithContainerStepDecoratorTest {
         assertThat(l.cmds, not(hasItem("DOCKER_HOST=tcp://remote:2376")));
     }
 
-    @Test public void stepDockerHostWins() throws Exception {
+    @Test
+    void stepDockerHostWins() throws Exception {
         EnvVars dockerEnv = new EnvVars("DOCKER_HOST", "tcp://remote:2376");
         Launched l = launch(new VersionNumber("17.12.0"), false, WS, dockerEnv, "DOCKER_HOST=tcp://other:2376");
         assertThat(l.envs, hasItem("DOCKER_HOST=tcp://other:2376"));

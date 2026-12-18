@@ -23,19 +23,17 @@
  */
 package org.jenkinsci.plugins.docker.workflow;
 
-import hudson.FilePath;
-import org.hamcrest.core.IsEqual;
-import org.junit.jupiter.api.Test;
-
-import java.io.File;
-import java.io.IOException;
-import java.util.Map;
-
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.hasSize;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import hudson.FilePath;
+import java.io.File;
+import java.util.Map;
+import org.hamcrest.core.IsEqual;
+import org.junit.jupiter.api.Test;
 
 class DockerUtilsTest {
 

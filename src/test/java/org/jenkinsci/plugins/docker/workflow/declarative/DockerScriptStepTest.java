@@ -27,7 +27,6 @@ package org.jenkinsci.plugins.docker.workflow.declarative;
 import hudson.model.Slave;
 import org.jenkinsci.plugins.docker.workflow.DockerTestUtil;
 import org.jenkinsci.plugins.pipeline.modeldefinition.AbstractModelDefTest;
-import static org.jenkinsci.plugins.pipeline.modeldefinition.AbstractModelDefTest.j;
 import org.junit.BeforeClass;
 import org.junit.Test;
 

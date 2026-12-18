@@ -23,28 +23,31 @@
  */
 package org.jenkinsci.plugins.docker.workflow.client;
 
-import org.jenkinsci.plugins.docker.workflow.DockerTestUtil;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import hudson.EnvVars;
-
-import static org.junit.jupiter.api.Assertions.*;
-
 import hudson.Launcher;
 import hudson.Proc;
 import hudson.model.TaskListener;
 import hudson.util.StreamTaskListener;
 import hudson.util.VersionNumber;
-import org.jenkinsci.plugins.docker.commons.fingerprint.ContainerRecord;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
-import java.util.Arrays;
+import org.jenkinsci.plugins.docker.commons.fingerprint.ContainerRecord;
+import org.jenkinsci.plugins.docker.workflow.DockerTestUtil;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 /**
  * @author <a href="mailto:tom.fennelly@gmail.com">tom.fennelly@gmail.com</a>
@@ -107,34 +110,35 @@ class DockerClientTest {
     }
 
     @Test
-    public void test_is_podman() throws Exception {
-        Assert.assertTrue(clientPrinting("podman version 4.9.3\n").isPodman());
-        Assert.assertTrue(clientPrinting("podman version 5.8.9\n").isPodman());
-        Assert.assertFalse(clientPrinting("Docker version 27.5.1, build 9f9e405\n").isPodman());
+    void test_is_podman() throws Exception {
+        assertTrue(clientPrinting("podman version 4.9.3\n").isPodman());
+        assertTrue(clientPrinting("podman version 5.8.9\n").isPodman());
+        assertFalse(clientPrinting("Docker version 27.5.1, build 9f9e405\n").isPodman());
         // podman's own number, which Docker's feature gates must not be applied to
-        Assert.assertEquals(new VersionNumber("4.9.3"), DockerClient.parseVersionNumber("podman version 4.9.3"));
+        assertEquals(new VersionNumber("4.9.3"),
+            DockerClient.parseVersionNumber("podman version 4.9.3"));
     }
 
     @Test
-    public void test_stop_container_already_gone() throws Exception {
+    void test_stop_container_already_gone() throws Exception {
         List<List<String>> launched = new ArrayList<>();
         DockerClient client = clientFailing("Error response from daemon: No such container: abc\n", launched);
         client.stop(new EnvVars(), "abc");
         // nothing left to remove
-        Assert.assertEquals(1, launched.size());
-        Assert.assertEquals("stop", launched.get(0).get(1));
+        assertEquals(1, launched.size());
+        assertEquals("stop", launched.get(0).get(1));
         launched.clear();
         client.rm(new EnvVars(), "abc");
-        Assert.assertEquals(1, launched.size());
+        assertEquals(1, launched.size());
     }
 
     @Test
-    public void test_stop_failure_includes_error() throws Exception {
+    void test_stop_failure_includes_error() {
         DockerClient client = clientFailing("Cannot connect to the Docker daemon\n", new ArrayList<>());
-        IOException x = Assert.assertThrows(IOException.class, () -> client.stop(new EnvVars(), "abc"));
-        Assert.assertTrue(x.getMessage(), x.getMessage().contains("Cannot connect to the Docker daemon"));
-        x = Assert.assertThrows(IOException.class, () -> client.rm(new EnvVars(), "abc"));
-        Assert.assertTrue(x.getMessage(), x.getMessage().contains("Cannot connect to the Docker daemon"));
+        IOException x = assertThrows(IOException.class, () -> client.stop(new EnvVars(), "abc"));
+        assertTrue(x.getMessage().contains("Cannot connect to the Docker daemon"), x.getMessage());
+        x = assertThrows(IOException.class, () -> client.rm(new EnvVars(), "abc"));
+        assertTrue(x.getMessage().contains("Cannot connect to the Docker daemon"), x.getMessage());
     }
 
     // A DockerClient whose docker command prints stderr and exits 1, recording each command line.
@@ -175,7 +179,7 @@ class DockerClientTest {
     }
 
     @Test
-    public void test_run_user_args_last() throws Exception {
+    void test_run_user_args_last() throws Exception {
         List<String> launched = new ArrayList<>();
         Launcher launcher = new Launcher.DummyLauncher(StreamTaskListener.fromStderr()) {
             @Override public Proc launch(ProcStarter starter) throws IOException {
@@ -193,16 +197,20 @@ class DockerClientTest {
         };
         EnvVars containerEnv = new EnvVars("MY_VAR", "value1");
         new DockerClient(launcher, null, null).run(new EnvVars(), "img", "-e MY_VAR=value2 -w /other", "/ws",
-                Collections.singletonMap("/ws", "/ws"), Collections.<String>emptyList(), containerEnv, "1000:1000", "cat");
+            Collections.singletonMap("/ws", "/ws"), Collections.emptyList(), containerEnv,
+            "1000:1000", "cat");
         // user args come right before the image, after the step's own -w/-v/-e, so they win
         int image = launched.indexOf("img");
-        Assert.assertEquals(Arrays.asList("-e", "MY_VAR=value2", "-w", "/other", "img", "cat"), launched.subList(image - 4, launched.size()));
-        Assert.assertTrue(launched.indexOf("MY_VAR=value1") < image - 4);
-        Assert.assertTrue(launched.indexOf("/ws") < image - 4);
+        assertEquals(Arrays.asList("-e", "MY_VAR=value2", "-w", "/other", "img", "cat"),
+            launched.subList(image - 4, launched.size()));
+        assertTrue(launched.indexOf("MY_VAR=value1") < image - 4);
+        assertTrue(launched.indexOf("/ws") < image - 4);
     }
 
     @Test
-    public void test_logs() throws Exception {
-        Assert.assertEquals("exec /entrypoint.sh: no such file or directory", clientPrinting("exec /entrypoint.sh: no such file or directory\n").logs(new EnvVars(), "c1"));
+    void test_logs() throws Exception {
+        assertEquals("exec /entrypoint.sh: no such file or directory",
+            clientPrinting("exec /entrypoint.sh: no such file or directory\n").logs(new EnvVars(),
+                "c1"));
     }
 }
