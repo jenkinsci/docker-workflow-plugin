@@ -16,9 +16,11 @@ import hudson.util.VersionNumber;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import org.junit.Rule;
 import org.junit.Test;
+import org.jvnet.hudson.test.Issue;
 import org.jvnet.hudson.test.JenkinsRule;
 
 /**
@@ -68,26 +70,45 @@ public class WithContainerStepDecoratorTest {
     }
 
     @Test public void emptyEnvNameIsDropped() throws Exception {
-        Launched l = launch(new VersionNumber("17.12.0"), false, WS, "FOO=bar", "=build", "=");
+        Launched l = launch(new VersionNumber("17.12.0"), false, WS, new EnvVars(), "=build", "=");
         assertThat(l.cmds, hasItem("FOO=bar"));
         assertThat(l.cmds, not(hasItem("=build")));
         assertThat(l.cmds, not(hasItem("=")));
     }
 
+    @Issue("JENKINS-75610")
+    @Test public void dockerHostAddedForStepsWithoutIt() throws Exception {
+        EnvVars dockerEnv = new EnvVars("DOCKER_HOST", "tcp://remote:2376");
+        Launched l = launch(new VersionNumber("17.12.0"), false, WS, dockerEnv);
+        assertThat(l.envs, hasItem("DOCKER_HOST=tcp://remote:2376"));
+        assertThat(l.envs, hasItem("FOO=bar"));
+        // only for docker exec itself, not passed on into the container
+        assertThat(l.cmds, not(hasItem("DOCKER_HOST=tcp://remote:2376")));
+    }
+
+    @Test public void stepDockerHostWins() throws Exception {
+        EnvVars dockerEnv = new EnvVars("DOCKER_HOST", "tcp://remote:2376");
+        Launched l = launch(new VersionNumber("17.12.0"), false, WS, dockerEnv, "DOCKER_HOST=tcp://other:2376");
+        assertThat(l.envs, hasItem("DOCKER_HOST=tcp://other:2376"));
+        assertThat(l.envs, not(hasItem("DOCKER_HOST=tcp://remote:2376")));
+    }
+
     private static final class Launched {
         List<String> cmds;
+        List<String> envs;
         String pwd;
     }
 
     private Launched launch(VersionNumber version, boolean podman, String dir) throws Exception {
-        return launch(version, podman, dir, "FOO=bar");
+        return launch(version, podman, dir, new EnvVars());
     }
 
-    private Launched launch(VersionNumber version, boolean podman, String dir, String... envs) throws Exception {
+    private Launched launch(VersionNumber version, boolean podman, String dir, EnvVars dockerEnv, String... extraEnvs) throws Exception {
         Launched launched = new Launched();
         Launcher recorder = new Launcher.DummyLauncher(StreamTaskListener.fromStdout()) {
             @Override public Proc launch(ProcStarter starter) {
                 launched.cmds = new ArrayList<>(starter.cmds());
+                launched.envs = Arrays.asList(starter.envs());
                 launched.pwd = starter.pwd() == null ? null : starter.pwd().getRemote();
                 return new Proc() { // DummyLauncher's own launch throws
                     @Override public boolean isAlive() { return false; }
@@ -102,9 +123,11 @@ public class WithContainerStepDecoratorTest {
                 return true;
             }
         };
-        WithContainerStep.Decorator decorator = new WithContainerStep.Decorator("c1", new EnvVars(), WS, null, version, podman);
+        WithContainerStep.Decorator decorator = new WithContainerStep.Decorator("c1", new EnvVars(), WS, null, version, podman, dockerEnv);
+        List<String> envs = new ArrayList<>(List.of("FOO=bar"));
+        envs.addAll(Arrays.asList(extraEnvs));
         // A Unix agent's path as is: new File(dir) would turn it into \... on Windows.
-        decorator.decorate(recorder, r.jenkins).launch().cmds("pwd").pwd(new FilePath((VirtualChannel) null, dir)).envs(envs).join();
+        decorator.decorate(recorder, r.jenkins).launch().cmds("pwd").pwd(new FilePath((VirtualChannel) null, dir)).envs(envs.toArray(new String[0])).join();
         return launched;
     }
 
