@@ -38,7 +38,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jenkinsci.plugins.docker.commons.tools.DockerTool;
 import org.jenkinsci.plugins.docker.workflow.client.DockerClient;
-import org.junit.AssumptionViolatedException;
 import org.junit.jupiter.api.Assumptions;
 import org.opentest4j.TestAbortedException;
 
@@ -61,14 +60,6 @@ public class DockerTestUtil {
     public enum DockerOsMode {
         LINUX,
         WINDOWS
-    }
-
-    public static void assumeDockerJUnit4() throws Exception {
-        try {
-            assumeDocker();
-        } catch (TestAbortedException ex) {
-            throw new AssumptionViolatedException(ex.getMessage());
-        }
     }
 
     public static void assumeDocker() throws Exception {

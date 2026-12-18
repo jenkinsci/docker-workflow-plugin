@@ -26,26 +26,25 @@ package org.jenkinsci.plugins.docker.workflow.declarative;
 
 import hudson.model.Slave;
 import org.jenkinsci.plugins.docker.workflow.DockerTestUtil;
-import org.jenkinsci.plugins.pipeline.modeldefinition.AbstractModelDefTest;
-import org.junit.BeforeClass;
-import org.junit.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 /**
  * Adapted from {@link org.jenkinsci.plugins.pipeline.modeldefinition.ScriptStepTest}.
  */
-public class DockerScriptStepTest extends AbstractModelDefTest {
+class DockerScriptStepTest extends AbstractDockerModelDefTest {
 
-    private static Slave s;
+    private Slave s;
 
-    @BeforeClass
-    public static void setUpAgent() throws Exception {
+    @BeforeEach
+    void setUpAgent() throws Exception {
         s = j.createOnlineSlave();
         s.setLabelString("some-label docker");
     }
 
     @Test
-    public void dockerGlobalVariableInScript() throws Exception {
-        DockerTestUtil.assumeDockerJUnit4();
+    void dockerGlobalVariableInScript() throws Exception {
+        DockerTestUtil.assumeDocker();
 
         expect("org/jenkinsci/plugins/docker/workflow/declarative/dockerGlobalVariableInScript")
                 .logContains("[Pipeline] { (foo)", "image: ubuntu")
