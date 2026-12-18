@@ -36,7 +36,8 @@ class Docker implements Serializable {
 
     public <V> V withRegistry(String url, String credentialsId = null, Closure<V> body) {
         node {
-            script.withEnv(["DOCKER_REGISTRY_URL=${url}"]) {
+            // An empty value unsets the variable, so a null url means Docker Hub rather than the literal string "null".
+            script.withEnv(["DOCKER_REGISTRY_URL=${url ?: ''}"]) {
                 script.withDockerRegistry(url: url, credentialsId: credentialsId, toolName: script.env.DOCKER_TOOL_NAME) {
                     body()
                 }
