@@ -96,6 +96,14 @@ public class WithContainerStep extends AbstractStepImpl {
     @Restricted(NoExternalUse.class)
     public static int WINDOWS_KILL_TIMEOUT = Integer.getInteger(WithContainerStep.class.getName() + ".WINDOWS_KILL_TIMEOUT", 10);
 
+    /**
+     * When Jenkins itself runs in a container, {@code inside} normally passes {@code --volumes-from} that container, which
+     * shares all of its volumes. Set to {@code true} to only mount the workspace and its temporary directory instead.
+     */
+    @SuppressFBWarnings(value="MS_SHOULD_BE_FINAL", justification="mutable for scripts")
+    @Restricted(NoExternalUse.class)
+    public static boolean DISABLE_VOLUMES_FROM = Boolean.getBoolean(WithContainerStep.class.getName() + ".DISABLE_VOLUMES_FROM");
+
     static final String WINDOWS_KILL_SCRIPT = "kill-windows.ps1";
 
     /** Shells tried, in order, to run {@link #WINDOWS_KILL_SCRIPT}: Windows PowerShell, then PowerShell 7 (e.g. nanoserver). */
@@ -222,7 +230,7 @@ public class WithContainerStep extends AbstractStepImpl {
             Map<String, String> volumes = new LinkedHashMap<String, String>();
             Collection<String> volumesFromContainers = new LinkedHashSet<String>();
             Optional<String> containerId = dockerClient.getContainerIdIfContainerized();
-            if (containerId.isPresent()) {
+            if (containerId.isPresent() && !DISABLE_VOLUMES_FROM) {
                 listener.getLogger().println(node.getDisplayName() + " seems to be running inside container " + containerId.get());
                 final Collection<String> mountedVolumes = dockerClient.getVolumes(env, containerId.get());
                 final String[] dirs = {ws, tmp};
@@ -246,7 +254,11 @@ public class WithContainerStep extends AbstractStepImpl {
                     }
                 }
             } else {
-                listener.getLogger().println(node.getDisplayName() + " does not seem to be running inside a container");
+                if (containerId.isPresent()) {
+                    listener.getLogger().println(node.getDisplayName() + " seems to be running inside container " + containerId.get() + ", but --volumes-from is disabled, so only the workspace is mounted");
+                } else {
+                    listener.getLogger().println(node.getDisplayName() + " does not seem to be running inside a container");
+                }
                 volumes.put(ws, ws);
                 volumes.put(tmp, tmp);
             }

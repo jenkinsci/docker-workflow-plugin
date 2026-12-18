@@ -59,6 +59,7 @@ The above is a complete Pipeline script. `inside` will:
 > ```
 >
 > When Jenkins can detect that the agent is itself running inside a Docker container, it automatically passes the `--volumes-from` argument to the `inside` container, ensuring that it can share a workspace with the agent.
+> This also gives the `inside` container every other volume of the agent container. To mount only the workspace and its `@tmp` directory instead, set the system property `org.jenkinsci.plugins.docker.workflow.WithContainerStep.DISABLE_VOLUMES_FROM` to `true`. The workspace then has to exist at the same path on the Docker host, e.g. by bind-mounting it into the agent container at that path.
 
 ### Interrupting steps inside containers
 
