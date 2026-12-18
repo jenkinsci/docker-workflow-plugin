@@ -161,6 +161,18 @@ class Docker implements Serializable {
             }
         }
 
+        public boolean exists() {
+            docker.node {
+                def toCheck = imageName()
+                def isUnix = docker.script.isUnix()
+                docker.script.withEnv(["JD_ID=${id}", "JD_TO_CHECK=${toCheck}"]) {
+                    docker.shell(isUnix, [script: 'docker image inspect -f . "' + docker.asEnv(isUnix, 'JD_TO_CHECK') + '"', returnStatus: true]) == 0 ||
+                        // Also accept a locally built image without the registry prefix, as inside() does.
+                        (toCheck != id && docker.shell(isUnix, [script: 'docker image inspect -f . "' + docker.asEnv(isUnix, 'JD_ID') + '"', returnStatus: true]) == 0)
+                }
+            }
+        }
+
         public Container run(String args = '', String command = "") {
             docker.node {
                 def isUnix = docker.script.isUnix()
