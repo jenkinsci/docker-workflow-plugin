@@ -179,7 +179,9 @@ public class RegistryEndpointStepTest {
                         "  }\n" +
                         "}", true));
         WorkflowRun b = r.buildAndAssertSuccess(p);
-        r.assertLogContains(toolBin.getAbsolutePath() + "/docker login -u me -p ******** https://my-reg:1234", b);
+        // the launcher quotes the path when it has a space, so check the path and the arguments separately
+        r.assertLogContains(toolBin.getAbsolutePath() + "/docker", b);
+        r.assertLogContains("login -u me -p ******** https://my-reg:1234", b);
         });
     }
 
