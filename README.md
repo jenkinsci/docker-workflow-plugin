@@ -4,7 +4,6 @@
 [![Jenkins Plugin Installs](https://img.shields.io/jenkins/plugin/i/docker-workflow.svg?color=blue)](https://plugins.jenkins.io/docker-workflow)
 [![Jenkins](https://img.shields.io/badge/Jenkins-2.541.3%2B-blue?logo=jenkins&logoColor=white)](https://plugins.jenkins.io/docker-workflow)
 [![Release date](https://img.shields.io/github/release-date/jenkinsci/docker-workflow-plugin.svg)](https://github.com/jenkinsci/docker-workflow-plugin/releases/latest)
-[![License](https://img.shields.io/github/license/jenkinsci/docker-workflow-plugin.svg)](LICENSE.txt)
 
 [![Build Status](https://ci.jenkins.io/buildStatus/icon?job=Plugins/docker-workflow-plugin/master)](https://ci.jenkins.io/job/Plugins/job/docker-workflow-plugin/job/master/)
 [![cd](https://github.com/jenkinsci/docker-workflow-plugin/actions/workflows/cd.yaml/badge.svg)](https://github.com/jenkinsci/docker-workflow-plugin/actions/workflows/cd.yaml)
