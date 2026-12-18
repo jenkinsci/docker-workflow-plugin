@@ -61,6 +61,16 @@ The above is a complete Pipeline script. `inside` will:
 > When Jenkins can detect that the agent is itself running inside a Docker container, it automatically passes the `--volumes-from` argument to the `inside` container, ensuring that it can share a workspace with the agent.
 > This also gives the `inside` container every other volume of the agent container. To mount only the workspace and its `@tmp` directory instead, set the system property `org.jenkinsci.plugins.docker.workflow.WithContainerStep.DISABLE_VOLUMES_FROM` to `true`. The workspace then has to exist at the same path on the Docker host, e.g. by bind-mounting it into the agent container at that path.
 
+### What `inside` expects from the image
+
+`inside` starts the container with `cat` (Linux) or `cmd.exe` (Windows) as its command, so it keeps running, and then runs each `sh` or `bat` step in it with `docker exec`. That has a few consequences for the image:
+
+* The image needs `cat` and, for `sh` steps, a `sh` on the `PATH`.
+* If the image has an `ENTRYPOINT`, it must end by running the command it was given, for example with `exec "$@"`, as the [official images](https://github.com/docker-library/official-images#consistency) do. Otherwise the build log shows `The container started but didn't run the expected command`. To skip the entrypoint, pass `--entrypoint=''`, e.g. `inside("--entrypoint=''")` or `args "--entrypoint=''"` in a Declarative `docker` agent.
+* Steps run through `docker exec`, which never runs the `ENTRYPOINT`. Anything the entrypoint sets up, such as exported environment variables or a `PATH` change, is not seen by the steps. Put such settings in the image (`ENV` in the Dockerfile) or in `withEnv` instead.
+* The container runs as the user and group of the agent (`-u <uid>:<gid>`), which usually has no entry in the image's `/etc/passwd` and no home directory. Tools that need one can be given `HOME` with `withEnv`, or the container can be started with another user through the `inside` arguments, keeping in mind that files it creates in the workspace will then belong to that user.
+* The workspace is mounted into the container. `deleteDir()` on the workspace itself, inside the `inside` block or in a Declarative `post` section of a `docker` agent, removes the mounted directory, and later steps fail with `getcwd: cannot access parent directories`. Run `deleteDir()` before `inside` starts, or only delete the contents, e.g. `sh 'find . -mindepth 1 -delete'`.
+
 ### Interrupting steps inside containers
 
 When a step such as `sh` or `bat` running `inside` a container is interrupted (the build is aborted, a `timeout` expires, or a `parallel` branch is cancelled by `failFast`), the plugin stops the processes of that step inside the container. The container itself keeps running until the end of the `inside` block, so steps that run after the interruption, for example in `post` sections or after `catchError` or `retry`, can still use it.
