@@ -1,3 +1,5 @@
 <div>
     Any other arguments to pass to <code>docker run</code>.
+    They are added after the options the step sets itself (such as <code>-w</code>, <code>-v</code> and <code>-e</code>),
+    so a value given here takes precedence, e.g. <code>-e MY_VAR=value</code> overrides a global <code>MY_VAR</code>.
 </div>

@@ -105,7 +105,7 @@ public class DockerClient {
      *
      * @param launchEnv Docker client launch environment.
      * @param image The image name.
-     * @param args Any additional arguments for the {@code docker run} command.
+     * @param args Any additional arguments for the {@code docker run} command, added after the other options so they take precedence.
      * @param workdir The working directory in the container, or {@code null} for default.
      * @param volumes Volumes to be bound. Supply an empty list if no volumes are to be bound.
      * @param volumesFromContainers Mounts all volumes from the given containers.
@@ -123,10 +123,6 @@ public class DockerClient {
         if (!user.isEmpty()) {
             argb.add("-u", user);
         }
-        if (args != null) {
-            argb.addTokenized(args);
-        }
-        
         if (workdir != null) {
             argb.add("-w", workdir);
         }
@@ -139,6 +135,10 @@ public class DockerClient {
         for (Map.Entry<String, String> variable : containerEnv.entrySet()) {
             argb.add("-e");
             argb.addMasked(variable.getKey()+"="+variable.getValue());
+        }
+        // Last, so that they can override the options above, e.g. -w or -e.
+        if (args != null) {
+            argb.addTokenized(args);
         }
         argb.add(image).add(command);
 

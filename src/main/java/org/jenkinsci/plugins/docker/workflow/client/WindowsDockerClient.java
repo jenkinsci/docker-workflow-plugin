@@ -32,9 +32,6 @@ public class WindowsDockerClient extends DockerClient {
     @Override
     public String run(@NonNull EnvVars launchEnv, @NonNull String image, @CheckForNull String args, @CheckForNull String workdir, @NonNull Map<String, String> volumes, @NonNull Collection<String> volumesFromContainers, @NonNull EnvVars containerEnv, @NonNull String user, @NonNull String... command) throws IOException, InterruptedException {
         ArgumentListBuilder argb = new ArgumentListBuilder("docker", "run", "-d", "-t");
-        if (args != null) {
-            argb.addTokenized(args);
-        }
 
         if (workdir != null) {
             argb.add("-w", workdir);
@@ -48,6 +45,10 @@ public class WindowsDockerClient extends DockerClient {
         for (Map.Entry<String, String> variable : containerEnv.entrySet()) {
             argb.add("-e");
             argb.addMasked(WindowsUtil.quoteArgument(variable.getKey() + "=" + variable.getValue()));
+        }
+        // Last, so that they can override the options above, e.g. -w or -e.
+        if (args != null) {
+            argb.addTokenized(args);
         }
         argb.add(image).add(command);
 
