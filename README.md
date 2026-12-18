@@ -10,12 +10,7 @@
 [![cd](https://github.com/jenkinsci/docker-workflow-plugin/actions/workflows/cd.yaml/badge.svg)](https://github.com/jenkinsci/docker-workflow-plugin/actions/workflows/cd.yaml)
 [![Jenkins Security Scan](https://github.com/jenkinsci/docker-workflow-plugin/actions/workflows/jenkins-security-scan.yml/badge.svg)](https://github.com/jenkinsci/docker-workflow-plugin/actions/workflows/jenkins-security-scan.yml)
 
-[![Contributors](https://img.shields.io/github/contributors/jenkinsci/docker-workflow-plugin.svg)](https://github.com/jenkinsci/docker-workflow-plugin/graphs/contributors)
-[![Commit activity](https://img.shields.io/github/commit-activity/m/jenkinsci/docker-workflow-plugin.svg)](https://github.com/jenkinsci/docker-workflow-plugin/commits/master)
 [![Open issues](https://img.shields.io/github/issues/jenkinsci/docker-workflow-plugin.svg)](https://github.com/jenkinsci/docker-workflow-plugin/issues)
-[![Open PRs](https://img.shields.io/github/issues-pr/jenkinsci/docker-workflow-plugin.svg)](https://github.com/jenkinsci/docker-workflow-plugin/pulls)
-[![Stars](https://img.shields.io/github/stars/jenkinsci/docker-workflow-plugin.svg?style=flat)](https://github.com/jenkinsci/docker-workflow-plugin/stargazers)
-[![Forks](https://img.shields.io/github/forks/jenkinsci/docker-workflow-plugin.svg?style=flat)](https://github.com/jenkinsci/docker-workflow-plugin/network/members)
 
 Build, test and use Docker images from Jenkins Pipeline.
 
