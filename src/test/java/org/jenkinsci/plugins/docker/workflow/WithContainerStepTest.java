@@ -28,6 +28,7 @@ import com.cloudbees.plugins.credentials.CredentialsScope;
 import com.cloudbees.plugins.credentials.SecretBytes;
 import com.cloudbees.plugins.credentials.domains.Domain;
 import com.google.common.collect.ImmutableSet;
+import hudson.FilePath;
 import hudson.Launcher;
 import hudson.model.FileParameterValue;
 import hudson.model.Result;
@@ -50,6 +51,7 @@ import java.util.concurrent.TimeUnit;
 import org.apache.commons.fileupload.FileItem;
 import org.apache.commons.io.FileUtils;
 import org.hamcrest.Matchers;
+import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
 import org.jenkinsci.lib.configprovider.ConfigProvider;
 import org.jenkinsci.lib.configprovider.model.Config;
@@ -521,6 +523,79 @@ public class WithContainerStepTest {
                 WorkflowRun b = story.j.assertBuildStatusSuccess(p.scheduleBuild2(0));
                 story.j.assertLogContains("ran OK", b);
             }
+        });
+    }
+
+    /**
+     * Windows image for the tests below, which need a Windows Docker host and an image with Windows PowerShell
+     * (or PowerShell 7, with {@code -Ddocker.windows.powershell=pwsh}), so they only run when it is set, e.g.
+     * {@code -Ddocker.windows.image=mcr.microsoft.com/windows/servercore:ltsc2022}.
+     */
+    private static String windowsImage() throws Exception {
+        DockerTestUtil.assumeWindows();
+        DockerTestUtil.assumeDocker(DockerTestUtil.DockerOsMode.WINDOWS);
+        String image = System.getProperty("docker.windows.image");
+        assumeTrue("-Ddocker.windows.image is set", image != null);
+        return image;
+    }
+
+    @Issue("https://github.com/jenkinsci/docker-workflow-plugin/issues/764")
+    @Test public void windowsInterruptedStepKeepsContainerUsable() {
+        story.then(r -> {
+            String image = windowsImage();
+            String powershell = System.getProperty("docker.windows.powershell", "powershell");
+            logging.record(WithContainerStep.class, Level.FINE).capture(100);
+            WorkflowJob p = r.jenkins.createProject(WorkflowJob.class, "prj");
+            p.setDefinition(new CpsFlowDefinition(
+                """
+                node {
+                  withDockerContainer('IMAGE') {
+                    try {
+                      timeout(time: 15, unit: 'SECONDS') {
+                        bat 'echo sleeping now & ping -n 999 127.0.0.1 > nul'
+                      }
+                    } catch (e) {
+                      echo 'timed out'
+                    }
+                    POWERSHELL 'if (Get-Process ping -ErrorAction SilentlyContinue) { throw "ping is still running" }; "no ping left"'
+                  }
+                }""".replace("IMAGE", image).replace("POWERSHELL", powershell), true));
+            long start = System.nanoTime();
+            WorkflowRun b = r.buildAndAssertSuccess(p);
+            assertThat("timeout plus kill, not the 999s ping", TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - start), Matchers.lessThan(120L));
+            r.assertLogContains("timed out", b);
+            r.assertLogContains("no ping left", b);
+            r.assertLogNotContains("failed to run ps", b);
+            r.assertLogNotContains("Could not stop the processes", b);
+            assertThat(logging.getMessages(), Matchers.hasItem(Matchers.containsString("killed processes in")));
+            FilePath ws = r.jenkins.getWorkspaceFor(p);
+            assertThat("nothing written inside the workspace", ws.child("@tmp").exists(), is(false));
+            assertThat("script deleted after use", WithContainerStep.windowsKillDirectory(ws).list("kill-windows*.ps1").length, is(0));
+        });
+    }
+
+    @Issue("https://github.com/jenkinsci/docker-workflow-plugin/issues/764")
+    @Test public void windowsAbort() {
+        story.then(r -> {
+            String image = windowsImage();
+            logging.record(WithContainerStep.class, Level.FINE).capture(100);
+            WorkflowJob p = r.jenkins.createProject(WorkflowJob.class, "prj");
+            p.setDefinition(new CpsFlowDefinition(
+                """
+                node {
+                  withDockerContainer('IMAGE') {
+                    bat 'echo sleeping now & ping -n 999 127.0.0.1 > nul'
+                  }
+                }""".replace("IMAGE", image), true));
+            WorkflowRun b = p.scheduleBuild2(0).waitForStart();
+            r.waitForMessage("sleeping now", b);
+            long start = System.nanoTime();
+            b.doStop();
+            r.assertBuildStatus(Result.ABORTED, r.waitForCompletion(b));
+            assertThat("aborted by the kill, not by workflow-job's escalation", TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - start), Matchers.lessThan(15L));
+            r.assertLogNotContains("failed to run ps", b);
+            r.assertLogNotContains("Could not stop the processes", b);
+            assertThat(logging.getMessages(), Matchers.hasItem(Matchers.containsString("killed processes in")));
         });
     }
 }
