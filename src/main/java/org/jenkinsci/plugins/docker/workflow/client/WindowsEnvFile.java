@@ -47,7 +47,7 @@ final class WindowsEnvFile {
             throws IOException, InterruptedException {
         EnvironmentArguments arguments = partitionEnvironment(environment, options);
         if (arguments.fileEntries.isEmpty()) {
-            return new Prepared(null, null, arguments.inlineEntries, environment);
+            return new Prepared(null, null, arguments.inlineEntries);
         }
         StringBuilder contents = new StringBuilder();
         for (String entry : arguments.fileEntries) {
@@ -60,7 +60,7 @@ final class WindowsEnvFile {
             return inlineFallback(environment);
         }
         try {
-            return new Prepared(channel, channel.call(new CreateFile(contents.toString())), arguments.inlineEntries, environment);
+            return new Prepared(channel, channel.call(new CreateFile(contents.toString())), arguments.inlineEntries);
         } catch (IOException | RuntimeException e) {
             LOGGER.warning("Could not create a private Docker environment file on the Windows agent; "
                     + "falling back to inline -e arguments (" + safeSetupReason(e) + ").");
@@ -69,7 +69,7 @@ final class WindowsEnvFile {
     }
 
     private static Prepared inlineFallback(Collection<String> environment) {
-        return new Prepared(null, null, List.copyOf(environment), environment);
+        return new Prepared(null, null, List.copyOf(environment));
     }
 
     static EnvironmentArguments partitionEnvironment(Collection<String> environment, List<String> options) {
@@ -157,13 +157,11 @@ final class WindowsEnvFile {
         private final VirtualChannel channel;
         private final String path;
         private final List<String> inline;
-        private final Collection<String> environment;
 
-        Prepared(VirtualChannel channel, String path, List<String> inline, Collection<String> environment) {
+        Prepared(VirtualChannel channel, String path, List<String> inline) {
             this.channel = channel;
             this.path = path;
             this.inline = inline;
-            this.environment = List.copyOf(environment);
         }
 
         public boolean usesFile() {
@@ -206,16 +204,6 @@ final class WindowsEnvFile {
             for (String variant : List.of(path, path.replace("\\", "/"), path.replace("\\", "\\\\"))) {
                 result = Pattern.compile(Pattern.quote(variant), Pattern.CASE_INSENSITIVE)
                         .matcher(result).replaceAll("[masked]");
-            }
-            for (String entry : environment) {
-                int separator = entry.indexOf('=');
-                String value = separator < 0 ? entry : entry.substring(separator + 1);
-                for (String part : value.split("[\\r\\n]+")) {
-                    if (!part.isEmpty()) {
-                        result = result.replace(part.replace("\\", "\\\\").replace("\"", "\\\""), "[masked]");
-                        result = result.replace(part, "[masked]");
-                    }
-                }
             }
             return result;
         }
