@@ -233,6 +233,30 @@ public class DockerDSLTest {
         });
     }
 
+    @Issue("https://github.com/jenkinsci/docker-workflow-plugin/issues/729")
+    @Test public void dockerHubDoesNotPrefixOtherRegistries() {
+        story.addStep(new Statement() {
+            @Override public void evaluate() throws Throwable {
+                assumeNotWindows();
+                WorkflowJob p = story.j.jenkins.createProject(WorkflowJob.class, "prj");
+                p.setDefinition(new CpsFlowDefinition(
+                    "docker.withRegistry('https://index.docker.io/v1/') {\n" +
+                    "  echo \"ecr is ${docker.image('public.ecr.aws/docker/library/ruby:3').imageName()}\"\n" +
+                    "  echo \"local is ${docker.image('localhost:5000/foo').imageName()}\"\n" +
+                    "  echo \"hub is ${docker.image('library/ruby:3').imageName()}\"\n" +
+                    "}\n" +
+                    "docker.withRegistry('https://mirror.my.com/') {\n" +
+                    "  echo \"mirrored is ${docker.image('quay.io/foo/bar').imageName()}\"\n" +
+                    "}", true));
+                WorkflowRun b = story.j.assertBuildStatusSuccess(p.scheduleBuild2(0));
+                story.j.assertLogContains("ecr is public.ecr.aws/docker/library/ruby:3", b);
+                story.j.assertLogContains("local is localhost:5000/foo", b);
+                story.j.assertLogContains("hub is index.docker.io/library/ruby:3", b);
+                story.j.assertLogContains("mirrored is mirror.my.com/quay.io/foo/bar", b);
+            }
+        });
+    }
+
     @Test public void runArgs() {
         story.addStep(new Statement() {
             @Override public void evaluate() throws Throwable {
