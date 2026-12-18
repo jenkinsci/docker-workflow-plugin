@@ -111,6 +111,9 @@ public class WithContainerStep extends AbstractStepImpl {
     /** Exit status of {@code docker exec} when the executable is not in the container; the script itself exits 0 or 2. */
     static final int SHELL_NOT_FOUND = 127;
 
+    /** Variables which tell the docker CLI which daemon to talk to, such as those set by {@code withDockerServer}. */
+    static final List<String> DOCKER_CLIENT_VARIABLES = List.of("DOCKER_HOST", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH", "DOCKER_CONTEXT");
+
     private final @NonNull String image;
     private String args;
     private String toolName;
@@ -276,10 +279,21 @@ public class WithContainerStep extends AbstractStepImpl {
 
             ImageAction.add(step.image, run);
             getContext().newBodyInvoker().
-                    withContext(BodyInvoker.mergeLauncherDecorators(getContext().get(LauncherDecorator.class), new Decorator(container, envHost, ws, toolName, dockerVersion, dockerClient.isPodman()))).
+                    withContext(BodyInvoker.mergeLauncherDecorators(getContext().get(LauncherDecorator.class), new Decorator(container, envHost, ws, toolName, dockerVersion, dockerClient.isPodman(), dockerClientEnv(env)))).
                     withCallback(new Callback(container, toolName)).
                     start();
             return false;
+        }
+
+        private static EnvVars dockerClientEnv(EnvVars env) {
+            EnvVars dockerEnv = new EnvVars();
+            for (String key : DOCKER_CLIENT_VARIABLES) {
+                String value = env.get(key);
+                if (value != null) {
+                    dockerEnv.put(key, value);
+                }
+            }
+            return dockerEnv;
         }
 
         private String getPath(FilePath filePath)
@@ -314,10 +328,17 @@ public class WithContainerStep extends AbstractStepImpl {
         private final @CheckForNull String toolName;
         private final boolean hasEnv;
         private final boolean hasWorkdir;
+        /** Null when loading an old serialized Decorator. */
+        private final @CheckForNull String[] dockerEnv;
 
         Decorator(String container, EnvVars envHost, String ws, @CheckForNull String toolName, VersionNumber dockerVersion, boolean podman) {
+            this(container, envHost, ws, toolName, dockerVersion, podman, new EnvVars());
+        }
+
+        Decorator(String container, EnvVars envHost, String ws, @CheckForNull String toolName, VersionNumber dockerVersion, boolean podman, EnvVars dockerEnv) {
             this.container = container;
             this.envHost = Util.mapToEnv(envHost);
+            this.dockerEnv = Util.mapToEnv(dockerEnv);
             this.ws = ws;
             this.toolName = toolName;
             if (podman) { // dockerVersion is podman's own: exec has --env since its first release, --workdir since 1.0.0
@@ -435,6 +456,18 @@ public class WithContainerStep extends AbstractStepImpl {
                     System.arraycopy(originalMasks, 0, masks, prefix.size(), originalMasks.length);
                     starter.masks(masks);
 
+                    // Steps such as sshagent launch without the build environment, which docker exec still needs to reach the right daemon.
+                    if (dockerEnv != null && dockerEnv.length > 0) {
+                        List<String> envs = new ArrayList<>(Arrays.asList(starter.envs()));
+                        for (String pair : dockerEnv) {
+                            String key = pair.substring(0, pair.indexOf('=') + 1);
+                            if (envs.stream().noneMatch(e -> e.startsWith(key))) {
+                                envs.add(pair);
+                            }
+                        }
+                        starter.envs(envs.toArray(new String[0]));
+                    }
+
                     return super.launch(starter);
                 }
                 @Override public void kill(Map<String,String> modelEnvVars) throws IOException, InterruptedException {
@@ -453,7 +486,7 @@ public class WithContainerStep extends AbstractStepImpl {
                     //    `JENKINS_SERVER_COOKIE=$jsc`, but the output must include `JENKINS_SERVER_COOKIE=<cookie here>
                     //    for this code to work.
                     // In practice, this means that this code only works with images that include procps.
-                    if (getInner().launch().cmds(executable, "exec", container, "ps", "-A", "-o", "pid,command", "e").stdout(baos).quiet(true).start().joinWithTimeout(DockerClient.CLIENT_TIMEOUT, TimeUnit.SECONDS, listener) != 0) {
+                    if (getInner().launch().cmds(executable, "exec", container, "ps", "-A", "-o", "pid,command", "e").envs(dockerEnv()).stdout(baos).quiet(true).start().joinWithTimeout(DockerClient.CLIENT_TIMEOUT, TimeUnit.SECONDS, listener) != 0) {
                         throw new IOException("failed to run ps");
                     }
                     List<String> pids = new ArrayList<String>();
@@ -475,7 +508,7 @@ public class WithContainerStep extends AbstractStepImpl {
                     if (!pids.isEmpty()) {
                         List<String> cmds = new ArrayList<>(Arrays.asList(executable, "exec", container, "kill"));
                         cmds.addAll(pids);
-                        if (getInner().launch().cmds(cmds).quiet(true).start().joinWithTimeout(DockerClient.CLIENT_TIMEOUT, TimeUnit.SECONDS, listener) != 0) {
+                        if (getInner().launch().cmds(cmds).envs(dockerEnv()).quiet(true).start().joinWithTimeout(DockerClient.CLIENT_TIMEOUT, TimeUnit.SECONDS, listener) != 0) {
                             throw new IOException("failed to run kill");
                         }
                     }
@@ -534,7 +567,7 @@ public class WithContainerStep extends AbstractStepImpl {
                     List<String> failures = new ArrayList<>();
                     for (String shell : WINDOWS_KILL_SHELLS) {
                         ByteArrayOutputStream out = new ByteArrayOutputStream();
-                        int status = getInner().launch().cmds(windowsKillCommand(executable, container, shell, script, cookie, workspaceSeparator())).stdout(out).stderr(out).quiet(true).start().joinWithTimeout(WINDOWS_KILL_TIMEOUT, TimeUnit.SECONDS, listener);
+                        int status = getInner().launch().cmds(windowsKillCommand(executable, container, shell, script, cookie, workspaceSeparator())).envs(dockerEnv()).stdout(out).stderr(out).quiet(true).start().joinWithTimeout(WINDOWS_KILL_TIMEOUT, TimeUnit.SECONDS, listener);
                         String output = out.toString(Charset.defaultCharset()).trim();
                         if (status == 0) {
                             LOGGER.log(Level.FINE, "killed processes in {0} using {1}:\n{2}", new Object[] {container, shell, output});
@@ -547,6 +580,9 @@ public class WithContainerStep extends AbstractStepImpl {
                         }
                     }
                     throw new IOException("the image needs powershell.exe or pwsh.exe to stop the processes of an interrupted step (" + String.join("; ", failures) + ")");
+                }
+                private String[] dockerEnv() {
+                    return dockerEnv != null ? dockerEnv : new String[0];
                 }
                 private String getExecutable() throws IOException, InterruptedException {
                     EnvVars env = new EnvVars();
