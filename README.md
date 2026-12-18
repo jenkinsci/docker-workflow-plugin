@@ -2,8 +2,22 @@
 
 [![Jenkins Plugin](https://img.shields.io/jenkins/plugin/v/docker-workflow.svg)](https://plugins.jenkins.io/docker-workflow)
 [![Jenkins Plugin Installs](https://img.shields.io/jenkins/plugin/i/docker-workflow.svg?color=blue)](https://plugins.jenkins.io/docker-workflow)
-[![Build Status](https://ci.jenkins.io/job/Plugins/job/docker-workflow-plugin/job/master/badge/icon)](https://ci.jenkins.io/job/Plugins/job/docker-workflow-plugin/job/master/)
+[![Jenkins](https://img.shields.io/badge/Jenkins-2.541.3%2B-blue?logo=jenkins&logoColor=white)](https://plugins.jenkins.io/docker-workflow)
 [![GitHub release](https://img.shields.io/github/release/jenkinsci/docker-workflow-plugin.svg?label=changelog)](https://github.com/jenkinsci/docker-workflow-plugin/releases/latest)
+[![Release date](https://img.shields.io/github/release-date/jenkinsci/docker-workflow-plugin.svg)](https://github.com/jenkinsci/docker-workflow-plugin/releases/latest)
+[![License](https://img.shields.io/github/license/jenkinsci/docker-workflow-plugin.svg)](LICENSE.txt)
+
+[![Build Status](https://ci.jenkins.io/buildStatus/icon?job=Plugins/docker-workflow-plugin/master)](https://ci.jenkins.io/job/Plugins/job/docker-workflow-plugin/job/master/)
+[![cd](https://github.com/jenkinsci/docker-workflow-plugin/actions/workflows/cd.yaml/badge.svg)](https://github.com/jenkinsci/docker-workflow-plugin/actions/workflows/cd.yaml)
+[![Jenkins Security Scan](https://github.com/jenkinsci/docker-workflow-plugin/actions/workflows/jenkins-security-scan.yml/badge.svg)](https://github.com/jenkinsci/docker-workflow-plugin/actions/workflows/jenkins-security-scan.yml)
+
+[![Contributors](https://img.shields.io/github/contributors/jenkinsci/docker-workflow-plugin.svg)](https://github.com/jenkinsci/docker-workflow-plugin/graphs/contributors)
+[![Commit activity](https://img.shields.io/github/commit-activity/m/jenkinsci/docker-workflow-plugin.svg)](https://github.com/jenkinsci/docker-workflow-plugin/commits/master)
+[![Last commit](https://img.shields.io/github/last-commit/jenkinsci/docker-workflow-plugin.svg)](https://github.com/jenkinsci/docker-workflow-plugin/commits/master)
+[![Open issues](https://img.shields.io/github/issues/jenkinsci/docker-workflow-plugin.svg)](https://github.com/jenkinsci/docker-workflow-plugin/issues)
+[![Open PRs](https://img.shields.io/github/issues-pr/jenkinsci/docker-workflow-plugin.svg)](https://github.com/jenkinsci/docker-workflow-plugin/pulls)
+[![Stars](https://img.shields.io/github/stars/jenkinsci/docker-workflow-plugin.svg?style=flat)](https://github.com/jenkinsci/docker-workflow-plugin/stargazers)
+[![Forks](https://img.shields.io/github/forks/jenkinsci/docker-workflow-plugin.svg?style=flat)](https://github.com/jenkinsci/docker-workflow-plugin/network/members)
 
 Build, test and use Docker images from Jenkins Pipeline.
 
