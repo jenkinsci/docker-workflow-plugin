@@ -122,7 +122,23 @@ class Docker implements Serializable {
         }
 
         private String toQualifiedImageName(String imageName) {
-            return new org.jenkinsci.plugins.docker.commons.credentials.DockerRegistryEndpoint(docker.script.env.DOCKER_REGISTRY_URL, null).imageName(imageName)
+            def endpoint = new org.jenkinsci.plugins.docker.commons.credentials.DockerRegistryEndpoint(docker.script.env.DOCKER_REGISTRY_URL, null)
+            if (endpoint.url != null && namesRegistry(imageName) && ['index.docker.io', 'registry-1.docker.io', 'registry.hub.docker.com', 'docker.io'].contains(endpoint.effectiveUrl.host)) {
+                // Docker Hub has no repositories like index.docker.io/quay.io/foo, so an image that already names
+                // its registry is used as is. Other registries may be pull-through mirrors of such paths.
+                return imageName
+            }
+            return endpoint.imageName(imageName)
+        }
+
+        // Same rule docker uses: a first path component with a dot or a port, or localhost, is a registry host.
+        private static boolean namesRegistry(String imageName) {
+            int slash = imageName.indexOf('/')
+            if (slash < 0) {
+                return false
+            }
+            String first = imageName.substring(0, slash)
+            return first.contains('.') || first.contains(':') || first == 'localhost'
         }
 
         public String imageName() {
