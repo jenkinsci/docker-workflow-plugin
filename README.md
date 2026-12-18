@@ -108,11 +108,6 @@ Thanks to everyone who maintained this plugin before:
 - Robert Sandell ([@rsandell](https://github.com/rsandell))
 - Jérôme Pochat ([@jeromepochat](https://github.com/jeromepochat))
 
-## Changelog
-
-- New versions: [GitHub Releases](https://github.com/jenkinsci/docker-workflow-plugin/releases)
-- 1.19 and older: [archived wiki page](https://wiki.jenkins.io/display/JENKINS/Docker+Pipeline+Plugin)
-
 ## License
 
 [MIT License](LICENSE.txt)
