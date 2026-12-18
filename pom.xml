@@ -40,6 +40,16 @@
         <!-- set to false once declarative tests are migrated -->
         <ban-junit4-imports.skip>true</ban-junit4-imports.skip>
     </properties>
+    <developers>
+        <developer>
+            <id>cvas22</id>
+            <name>Srinivas Chippagiri</name>
+            <url>https://github.com/cvas22</url>
+            <roles>
+                <role>maintainer</role>
+            </roles>
+        </developer>
+    </developers>
     <repositories>
         <repository>
             <id>repo.jenkins-ci.org</id>
