@@ -79,7 +79,7 @@ Pull requests are welcome. Please link the issue your change fixes and include a
 
 ## Maintainers
 
-- Srinivas Chippagiri ([@cvas22](https://github.com/cvas22)), maintainer since November 2026 ([adoption](https://github.com/jenkins-infra/repository-permissions-updater/pull/5427))
+- Srinivas Chippagiri ([@cvas22](https://github.com/cvas22))
 
 ### Emeritus maintainers
 
