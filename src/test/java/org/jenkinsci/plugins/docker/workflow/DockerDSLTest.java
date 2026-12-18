@@ -142,6 +142,29 @@ public class DockerDSLTest {
         });
     }
 
+    @Issue("https://github.com/jenkinsci/docker-workflow-plugin/issues/488")
+    @Test public void insideIgnoresVolumeWithImageName() {
+        story.addStep(new Statement() {
+            @Override public void evaluate() throws Throwable {
+                assumeDocker();
+                WorkflowJob p = story.j.jenkins.createProject(WorkflowJob.class, "prj");
+                p.setDefinition(new CpsFlowDefinition(
+                    "node {\n" +
+                        "  sh 'docker rmi bash || true; docker volume rm bash || true; docker volume create bash'\n" +
+                        "  try {\n" +
+                        "    docker.image('bash').inside {\n" +
+                        "      sh 'echo inside the container'\n" +
+                        "    }\n" +
+                        "  } finally {\n" +
+                        "    sh 'docker volume rm bash; docker rmi bash || true'\n" +
+                        "  }\n" +
+                    "}", true));
+                WorkflowRun b = story.j.assertBuildStatusSuccess(p.scheduleBuild2(0));
+                story.j.assertLogContains("docker pull bash", b);
+            }
+        });
+    }
+
     @Issue("JENKINS-37987")
     @Test public void entrypoint() {
         story.addStep(new Statement() {
