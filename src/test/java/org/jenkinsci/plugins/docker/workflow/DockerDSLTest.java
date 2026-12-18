@@ -514,4 +514,27 @@ public class DockerDSLTest {
             }
         });
     }
+
+    @Issue("https://github.com/jenkinsci/docker-workflow-plugin/issues/494")
+    @Test public void runWithRegistry() {
+        story.addStep(new Statement() {
+            @Override public void evaluate() throws Throwable {
+                assumeDocker();
+                WorkflowJob p = story.j.jenkins.createProject(WorkflowJob.class, "prj");
+                p.setDefinition(new CpsFlowDefinition(
+                    "node {\n" +
+                        "  sh 'docker pull busybox && docker tag busybox docker.example.com/jenkins-494 && (docker rmi jenkins-494 || true)'\n" +
+                        "  try {\n" +
+                        "    docker.withRegistry('https://docker.example.com/') {\n" +
+                        "      docker.image('jenkins-494').withRun('', 'echo hello') {}\n" +
+                        "    }\n" +
+                        "  } finally {\n" +
+                        "    sh 'docker rmi docker.example.com/jenkins-494'\n" +
+                        "  }\n" +
+                    "}", true));
+                WorkflowRun b = story.j.assertBuildStatusSuccess(p.scheduleBuild2(0));
+                story.j.assertLogContains("docker run -d docker.example.com/jenkins-494 echo hello", b);
+            }
+        });
+    }
 }

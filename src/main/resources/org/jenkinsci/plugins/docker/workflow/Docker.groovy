@@ -164,7 +164,16 @@ class Docker implements Serializable {
         public Container run(String args = '', String command = "") {
             docker.node {
                 def isUnix = docker.script.isUnix()
-                def container = docker.shell(isUnix, [script: docker.noEcho(isUnix) + "docker run -d${args != '' ? ' ' + args : ''} ${id}${command != '' ? ' ' + command : ''}", returnStdout: true]).trim()
+                def toRun = imageName()
+                if (toRun != id) {
+                    docker.script.withEnv(["JD_ID=${id}"]) {
+                        if (docker.shell(isUnix, [script: 'docker image inspect -f . "' + docker.asEnv(isUnix, 'JD_ID') + '"', returnStatus: true]) == 0) {
+                            // Can run it without registry prefix, because it was locally built.
+                            toRun = id
+                        }
+                    }
+                }
+                def container = docker.shell(isUnix, [script: docker.noEcho(isUnix) + "docker run -d${args != '' ? ' ' + args : ''} ${toRun}${command != '' ? ' ' + command : ''}", returnStdout: true]).trim()
                 new Container(docker, container, isUnix)
             }
         }
