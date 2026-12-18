@@ -171,7 +171,7 @@ public class RegistryEndpointStep extends Step {
         }
         for (Object key : fromAuths.keySet()) {
             if (!toAuths.containsKey(key)) {
-                toAuths.put(key, fromAuths.get(key));
+                toAuths.put((String) key, fromAuths.get(key));
             }
         }
         toJson.put("auths", toAuths);
