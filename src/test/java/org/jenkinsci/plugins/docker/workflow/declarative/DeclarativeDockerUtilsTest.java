@@ -24,11 +24,13 @@
 
 package org.jenkinsci.plugins.docker.workflow.declarative;
 
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
+
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.collection.IsCollectionWithSize.hasSize;
 import static org.hamcrest.core.IsInstanceOf.instanceOf;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import com.cloudbees.hudson.plugins.folder.Folder;
 import com.cloudbees.hudson.plugins.folder.properties.FolderCredentialsProvider;
@@ -43,17 +45,16 @@ import hudson.model.Descriptor.FormException;
 import hudson.model.Slave;
 import org.jenkinsci.plugins.docker.commons.credentials.DockerRegistryEndpoint;
 import org.jenkinsci.plugins.docker.workflow.DockerTestUtil;
-import org.jenkinsci.plugins.pipeline.modeldefinition.AbstractModelDefTest;
-import org.junit.Assume;
-import org.junit.BeforeClass;
-import org.junit.Test;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 /**
  * Tests {@link DeclarativeDockerUtils}.
  *
  * And related configurations like {@link DockerPropertiesProvider}.
  */
-public class DeclarativeDockerUtilsTest extends AbstractModelDefTest {
+class DeclarativeDockerUtilsTest extends AbstractDockerModelDefTest {
 
     private static final UsernamePasswordCredentialsImpl globalCred;
     private static final UsernamePasswordCredentialsImpl folderCred;
@@ -72,16 +73,16 @@ public class DeclarativeDockerUtilsTest extends AbstractModelDefTest {
         }
     }
 
-    @BeforeClass
-    public static void setup() throws Exception {
+    @BeforeEach
+    void setup() throws Exception {
         CredentialsStore store = CredentialsProvider.lookupStores(j.jenkins).iterator().next();
 
         store.addCredentials(Domain.global(), globalCred);
     }
 
     @Test
-    public void plainSystemConfig() throws Exception {
-        Assume.assumeFalse("Fails using the version of Git installed on the Windows ACI agents on ci.jenkins.io", Functions.isWindows());
+    void plainSystemConfig() throws Exception {
+        assumeFalse(Functions.isWindows(), "Fails using the version of Git installed on the Windows ACI agents on ci.jenkins.io");
         GlobalConfig.get().setDockerLabel("config_docker");
         GlobalConfig.get().setRegistry(new DockerRegistryEndpoint("https://docker.registry", globalCred.getId()));
         expect("org/jenkinsci/plugins/docker/workflow/declarative/declarativeDockerConfig")
@@ -91,7 +92,7 @@ public class DeclarativeDockerUtilsTest extends AbstractModelDefTest {
     }
 
     @Test
-    public void explicitRegistryDoesNotInheritConfiguredCredentials() {
+    void explicitRegistryDoesNotInheritConfiguredCredentials() {
         GlobalConfig.get().setRegistry(new DockerRegistryEndpoint("https://docker.registry", globalCred.getId()));
 
         DeclarativeDockerUtils.DockerRegistry other = DeclarativeDockerUtils.DockerRegistry.build("https://other.registry", null);
@@ -110,7 +111,7 @@ public class DeclarativeDockerUtilsTest extends AbstractModelDefTest {
     }
 
     @Test
-    public void testExtensionOrdinal() {
+    void testExtensionOrdinal() {
         ExtensionList<DockerPropertiesProvider> all = DockerPropertiesProvider.all();
         assertThat(all, hasSize(2));
         assertThat(all.get(0), instanceOf(FolderConfig.FolderDockerPropertiesProvider.class));
@@ -118,7 +119,7 @@ public class DeclarativeDockerUtilsTest extends AbstractModelDefTest {
     }
 
     @Test
-    public void directParent() throws Exception {
+    void directParent() throws Exception {
         Folder folder = j.createProject(Folder.class);
         getFolderStore(folder).addCredentials(Domain.global(), folderCred);
         folder.addProperty(new FolderConfig("folder_docker", "https://folder.registry", folderCred.getId()));
@@ -131,7 +132,7 @@ public class DeclarativeDockerUtilsTest extends AbstractModelDefTest {
     }
 
     @Test
-    public void withDefaults() throws Exception {
+    void withDefaults() throws Exception {
         Folder folder = j.createProject(Folder.class);
         getFolderStore(folder).addCredentials(Domain.global(), folderCred);
         getFolderStore(folder).addCredentials(Domain.global(), grandParentCred);
@@ -145,7 +146,7 @@ public class DeclarativeDockerUtilsTest extends AbstractModelDefTest {
     }
 
     @Test
-    public void directParentNotSystem() throws Exception {
+    void directParentNotSystem() throws Exception {
         GlobalConfig.get().setDockerLabel("config_docker");
         GlobalConfig.get().setRegistry(new DockerRegistryEndpoint("https://docker.registry", globalCred.getId()));
         Folder folder = j.createProject(Folder.class);
@@ -163,7 +164,7 @@ public class DeclarativeDockerUtilsTest extends AbstractModelDefTest {
     }
 
     @Test
-    public void grandParent() throws Exception {
+    void grandParent() throws Exception {
         Folder grandParent = j.createProject(Folder.class);
         getFolderStore(grandParent).addCredentials(Domain.global(), grandParentCred);
         grandParent.addProperty(new FolderConfig("parent_docker", "https://parent.registry", grandParentCred.getId()));
@@ -177,7 +178,7 @@ public class DeclarativeDockerUtilsTest extends AbstractModelDefTest {
     }
 
     @Test
-    public void grandParentOverride() throws Exception {
+    void grandParentOverride() throws Exception {
         Folder grandParent = j.createProject(Folder.class);
         getFolderStore(grandParent).addCredentials(Domain.global(), grandParentCred);
         grandParent.addProperty(new FolderConfig("parent_docker", "https://parent.registry", grandParentCred.getId()));
@@ -197,8 +198,8 @@ public class DeclarativeDockerUtilsTest extends AbstractModelDefTest {
     }
 
     @Test
-    public void runsOnCorrectSlave() throws Exception {
-        DockerTestUtil.assumeDockerJUnit4();
+    void runsOnCorrectSlave() throws Exception {
+        DockerTestUtil.assumeDocker();
         Slave s = j.createOnlineSlave();
         s.setLabelString("notthis");
         env(s).put("DOCKER_INDICATOR", "WRONG").set();
@@ -213,8 +214,8 @@ public class DeclarativeDockerUtilsTest extends AbstractModelDefTest {
     }
 
     @Test
-    public void runsOnSpecifiedSlave() throws Exception {
-        DockerTestUtil.assumeDockerJUnit4();
+    void runsOnSpecifiedSlave() throws Exception {
+        DockerTestUtil.assumeDocker();
         Slave s = j.createOnlineSlave();
         s.setLabelString("thisspec");
         env(s).put("DOCKER_INDICATOR", "SPECIFIED").set();
@@ -239,6 +240,5 @@ public class DeclarativeDockerUtilsTest extends AbstractModelDefTest {
         }
         return folderStore;
     }
-
 
 }

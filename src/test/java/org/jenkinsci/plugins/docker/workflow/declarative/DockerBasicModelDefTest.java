@@ -24,34 +24,34 @@
 
 package org.jenkinsci.plugins.docker.workflow.declarative;
 
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
+
 import hudson.Functions;
 import hudson.model.Result;
 import hudson.model.Slave;
 import org.jenkinsci.plugins.docker.workflow.DockerTestUtil;
-import org.jenkinsci.plugins.pipeline.modeldefinition.AbstractModelDefTest;
 
-import org.junit.Assume;
-import org.junit.BeforeClass;
-import org.junit.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.Issue;
 
 /**
  * Adapted from {@link org.jenkinsci.plugins.pipeline.modeldefinition.BasicModelDefTest}.
  */
-public class DockerBasicModelDefTest extends AbstractModelDefTest {
+class DockerBasicModelDefTest extends AbstractDockerModelDefTest {
 
-    private static Slave s;
+    private Slave s;
 
-    @BeforeClass
-    public static void setUpAgent() throws Exception {
+    @BeforeEach
+    void setUpAgent() throws Exception {
         s = j.createOnlineSlave();
         s.setNumExecutors(10);
         s.setLabelString("some-label docker");
     }
 
     @Test
-    public void dockerGlobalVariable() throws Exception {
-        DockerTestUtil.assumeDockerJUnit4();
+    void dockerGlobalVariable() throws Exception {
+        DockerTestUtil.assumeDocker();
 
         expect("org/jenkinsci/plugins/docker/workflow/declarative/dockerGlobalVariable")
                 .logContains("[Pipeline] { (foo)", "image: ubuntu")
@@ -60,8 +60,8 @@ public class DockerBasicModelDefTest extends AbstractModelDefTest {
 
     @Issue("JENKINS-40226")
     @Test
-    public void failureBeforeStages() throws Exception {
-        Assume.assumeFalse("Fails using the version of Git installed on the Windows ACI agents on ci.jenkins.io", Functions.isWindows());
+    void failureBeforeStages() throws Exception {
+        assumeFalse(Functions.isWindows(), "Fails using the version of Git installed on the Windows ACI agents on ci.jenkins.io");
         // This should fail whether we've got Docker available or not. Hopefully.
         expect(Result.FAILURE, "org/jenkinsci/plugins/docker/workflow/declarative/failureBeforeStages")
                 .logContains("Dockerfile failed")

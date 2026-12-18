@@ -25,19 +25,18 @@
 package org.jenkinsci.plugins.docker.workflow.declarative;
 
 import org.jenkinsci.plugins.docker.workflow.DockerTestUtil;
-import org.jenkinsci.plugins.pipeline.modeldefinition.AbstractModelDefTest;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.Issue;
 
 /**
  * Adapted from {@link org.jenkinsci.plugins.pipeline.modeldefinition.PostStageTest}.
  */
-public class DockerPostStageTest extends AbstractModelDefTest {
+class DockerPostStageTest extends AbstractDockerModelDefTest {
 
     @Issue("JENKINS-46276")
     @Test
-    public void withAgentNoneAndAgentDocker() throws Exception {
-        DockerTestUtil.assumeDockerJUnit4();
+    void withAgentNoneAndAgentDocker() throws Exception {
+        DockerTestUtil.assumeDocker();
         expect("org/jenkinsci/plugins/docker/workflow/declarative/withAgentNoneAndAgentDocker")
                 .logNotContains("Required context class hudson.FilePath is missing").go();
     }

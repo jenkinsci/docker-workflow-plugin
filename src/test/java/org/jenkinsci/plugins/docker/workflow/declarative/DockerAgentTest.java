@@ -24,6 +24,8 @@
 
 package org.jenkinsci.plugins.docker.workflow.declarative;
 
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
+
 import com.cloudbees.hudson.plugins.folder.Folder;
 import hudson.model.Result;
 import hudson.model.Slave;
@@ -32,25 +34,21 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import org.jenkinsci.plugins.docker.workflow.DockerTestUtil;
-import org.jenkinsci.plugins.pipeline.modeldefinition.AbstractModelDefTest;
-import static org.junit.Assume.assumeThat;
-import org.junit.BeforeClass;
-import org.junit.Ignore;
-import org.junit.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.Issue;
-import static org.hamcrest.Matchers.is;
-import static org.hamcrest.Matchers.not;
 
 /**
  * Adapted from {@link org.jenkinsci.plugins.pipeline.modeldefinition.AgentTest}.
  */
-public class DockerAgentTest extends AbstractModelDefTest {
+class DockerAgentTest extends AbstractDockerModelDefTest {
 
-    private static Slave s;
-    private static Slave s2;
+    private Slave s;
+    private Slave s2;
 
-    @BeforeClass
-    public static void setUpAgent() throws Exception {
+    @BeforeEach
+    void setUpAgent() throws Exception {
         s = j.createOnlineSlave();
         s.setLabelString("some-label docker");
         s.getNodeProperties().add(new EnvironmentVariablesNodeProperty(new EnvironmentVariablesNodeProperty.Entry("ONAGENT", "true"),
@@ -64,39 +62,39 @@ public class DockerAgentTest extends AbstractModelDefTest {
     }
 
     @Test
-    public void agentDocker() throws Exception {
+    void agentDocker() throws Exception {
         agentDocker("org/jenkinsci/plugins/docker/workflow/declarative/agentDocker", "-v /tmp:/tmp");
     }
 
     // TODO write test of registryCredentialsId, e.g. using a registry in Testcontainers, or MockLauncherStep as in RegistryEndpointStepTest
 
     @Test
-    public void agentDockerWithRegistryNoCreds() throws Exception {
+    void agentDockerWithRegistryNoCreds() throws Exception {
         agentDocker("org/jenkinsci/plugins/docker/workflow/declarative/agentDockerWithRegistryNoCreds",
                 "-v /tmp:/tmp",
                 "Registry is https://index.docker.io/v2/");
     }
 
     @Test
-    public void agentDockerReuseNode() throws Exception {
+    void agentDockerReuseNode() throws Exception {
         agentDocker("org/jenkinsci/plugins/docker/workflow/declarative/agentDockerReuseNode");
     }
 
     @Issue("JENKINS-49558")
     @Test
-    public void agentDockerContainerPerStage() throws Exception {
+    void agentDockerContainerPerStage() throws Exception {
         agentDocker("org/jenkinsci/plugins/docker/workflow/declarative/agentDockerContainerPerStage");
     }
 
     @Issue("JENKINS-49558")
     @Test
-    public void agentDockerWithoutContainerPerStage() throws Exception {
+    void agentDockerWithoutContainerPerStage() throws Exception {
         agentDocker("org/jenkinsci/plugins/docker/workflow/declarative/agentDockerWithoutContainerPerStage");
     }
 
     @Test
-    public void agentDockerDontReuseNode() throws Exception {
-        DockerTestUtil.assumeDockerJUnit4();
+    void agentDockerDontReuseNode() throws Exception {
+        DockerTestUtil.assumeDocker();
 
         expect(Result.FAILURE, "org/jenkinsci/plugins/docker/workflow/declarative/agentDockerDontReuseNode")
                 .logContains("The answer is 42")
@@ -107,8 +105,8 @@ public class DockerAgentTest extends AbstractModelDefTest {
     // Also covers agentAnyInStage, perStageConfigAgent
     @Issue("JENKINS-41605")
     @Test
-    public void agentInStageAutoCheckout() throws Exception {
-        DockerTestUtil.assumeDockerJUnit4();
+    void agentInStageAutoCheckout() throws Exception {
+        DockerTestUtil.assumeDocker();
 
         expect("org/jenkinsci/plugins/docker/workflow/declarative/agentInStageAutoCheckout")
                 .logContains("The answer is 42",
@@ -120,19 +118,19 @@ public class DockerAgentTest extends AbstractModelDefTest {
     }
 
     @Test
-    public void agentDockerWithNullDockerArgs() throws Exception {
+    void agentDockerWithNullDockerArgs() throws Exception {
         agentDocker("org/jenkinsci/plugins/docker/workflow/declarative/agentDockerWithNullDockerArgs");
     }
 
     @Test
-    public void agentDockerWithEmptyDockerArgs() throws Exception {
+    void agentDockerWithEmptyDockerArgs() throws Exception {
         agentDocker("org/jenkinsci/plugins/docker/workflow/declarative/agentDockerWithEmptyDockerArgs");
     }
 
     @Issue("JENKINS-41950")
     @Test
-    public void nonExistentDockerImage() throws Exception {
-        DockerTestUtil.assumeDockerJUnit4();
+    void nonExistentDockerImage() throws Exception {
+        DockerTestUtil.assumeDocker();
 
         expect(Result.FAILURE, "org/jenkinsci/plugins/docker/workflow/declarative/nonExistentDockerImage")
                 .logContains("ERROR: script returned exit code 1",
@@ -140,10 +138,9 @@ public class DockerAgentTest extends AbstractModelDefTest {
                 .go();
     }
 
-
     @Test
-    public void fromDockerfile() throws Exception {
-        DockerTestUtil.assumeDockerJUnit4();
+    void fromDockerfile() throws Exception {
+        DockerTestUtil.assumeDocker();
 
         sampleRepo.write("Dockerfile", "FROM ubuntu:noble\n\nRUN echo 'HI THERE' > /hi-there\n\n");
         sampleRepo.git("init");
@@ -160,9 +157,9 @@ public class DockerAgentTest extends AbstractModelDefTest {
 
     @Issue("https://github.com/jenkinsci/docker-workflow-plugin/pull/57#issuecomment-1507755385")
     @Test
-    public void userHandbookDockerfile() throws Exception {
-        assumeThat("TODO currently failing", System.getenv("CI"), not(is("true")));
-        DockerTestUtil.assumeDockerJUnit4();
+    void userHandbookDockerfile() throws Exception {
+        assumeFalse("true".equals(System.getenv("CI")), "TODO currently failing");
+        DockerTestUtil.assumeDocker();
 
         sampleRepo.write("Dockerfile", "FROM node:22.13.0-alpine\nRUN apk add -U subversion\n");
         sampleRepo.git("init");
@@ -176,8 +173,8 @@ public class DockerAgentTest extends AbstractModelDefTest {
     }
 
     @Test
-    public void additionalDockerBuildArgs() throws Exception {
-        DockerTestUtil.assumeDockerJUnit4();
+    void additionalDockerBuildArgs() throws Exception {
+        DockerTestUtil.assumeDocker();
 
         sampleRepo.write("Dockerfile", "FROM ubuntu:noble\n\nARG someArg=thisArgHere\n\nRUN echo \"hi there, $someArg\" > /hi-there\n\n");
         sampleRepo.git("init");
@@ -195,8 +192,8 @@ public class DockerAgentTest extends AbstractModelDefTest {
 
     @Issue("JENKINS-57162")
     @Test
-    public void additionalDockerBuildArgsImageHash() throws Exception {
-        DockerTestUtil.assumeDockerJUnit4();
+    void additionalDockerBuildArgsImageHash() throws Exception {
+        DockerTestUtil.assumeDocker();
 
         sampleRepo.write("Dockerfile",  "FROM ubuntu:noble\n\nARG someArg=thisArgHere\n\nRUN echo \"hi there, $someArg\" > /hi-there\n\n");
         sampleRepo.git("init");
@@ -222,8 +219,8 @@ public class DockerAgentTest extends AbstractModelDefTest {
 
     @Issue("JENKINS-41668")
     @Test
-    public void fromDockerfileInOtherDir() throws Exception {
-        DockerTestUtil.assumeDockerJUnit4();
+    void fromDockerfileInOtherDir() throws Exception {
+        DockerTestUtil.assumeDocker();
 
         sampleRepo.write("subdir/Dockerfile", "FROM ubuntu:noble\n\nRUN echo 'HI THERE' > /hi-there\n\n");
         sampleRepo.git("init");
@@ -240,8 +237,8 @@ public class DockerAgentTest extends AbstractModelDefTest {
 
     @Issue("JENKINS-42286")
     @Test
-    public void dirSepInDockerfileName() throws Exception {
-        DockerTestUtil.assumeDockerJUnit4();
+    void dirSepInDockerfileName() throws Exception {
+        DockerTestUtil.assumeDocker();
 
         sampleRepo.write("subdir/Dockerfile", "FROM ubuntu:noble\n\nRUN echo 'HI THERE' > /hi-there\n\n");
         sampleRepo.git("init");
@@ -257,8 +254,8 @@ public class DockerAgentTest extends AbstractModelDefTest {
     }
 
     @Test
-    public void fromDockerfileNoArgs() throws Exception {
-        DockerTestUtil.assumeDockerJUnit4();
+    void fromDockerfileNoArgs() throws Exception {
+        DockerTestUtil.assumeDocker();
 
         sampleRepo.write("Dockerfile", "FROM ubuntu:noble\n\nRUN echo 'HI THERE' > /hi-there\n\n");
         sampleRepo.git("init");
@@ -273,8 +270,8 @@ public class DockerAgentTest extends AbstractModelDefTest {
     }
 
     @Test
-    public void fromAlternateDockerfile() throws Exception {
-        DockerTestUtil.assumeDockerJUnit4();
+    void fromAlternateDockerfile() throws Exception {
+        DockerTestUtil.assumeDocker();
         sampleRepo.write("Dockerfile.alternate", "FROM ubuntu:noble\n\nRUN echo 'HI THERE' > /hi-there\n\n");
         sampleRepo.git("init");
         sampleRepo.git("add", "Dockerfile.alternate");
@@ -288,10 +285,10 @@ public class DockerAgentTest extends AbstractModelDefTest {
                 .go();
     }
 
-    @Ignore("Until JENKINS-46831 is addressed")
+    @Disabled("Until JENKINS-46831 is addressed")
     @Issue("JENKINS-46831")
     @Test
-    public void agentDockerGlobalThenLabel() throws Exception {
+    void agentDockerGlobalThenLabel() throws Exception {
         expect("org/jenkinsci/plugins/docker/workflow/declarative/agentDockerGlobalThenLabel")
             .logContains(
                 "first agent = first",
@@ -302,8 +299,8 @@ public class DockerAgentTest extends AbstractModelDefTest {
 
     @Issue("JENKINS-47106")
     @Test
-    public void dockerPullLocalImage() throws Exception {
-        DockerTestUtil.assumeDockerJUnit4();
+    void dockerPullLocalImage() throws Exception {
+        DockerTestUtil.assumeDocker();
 
         sampleRepo.write("Dockerfile", "FROM ubuntu:noble\n\nRUN echo 'HI THERE' > /hi-there\n\n");
         sampleRepo.git("init");
@@ -320,7 +317,7 @@ public class DockerAgentTest extends AbstractModelDefTest {
     }
 
     private void agentDocker(final String jenkinsfile, String... additionalLogContains) throws Exception {
-        DockerTestUtil.assumeDockerJUnit4();
+        DockerTestUtil.assumeDocker();
 
         List<String> logContains = new ArrayList<>();
         logContains.add("[Pipeline] { (foo)");
