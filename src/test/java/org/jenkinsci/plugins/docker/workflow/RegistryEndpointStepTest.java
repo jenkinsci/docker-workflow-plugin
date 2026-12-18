@@ -55,6 +55,7 @@ import org.jenkinsci.plugins.workflow.steps.StepExecution;
 import static org.jenkinsci.plugins.docker.workflow.DockerTestUtil.assumeNotWindows;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Rule;
 import org.junit.Test;
@@ -64,6 +65,7 @@ import org.jvnet.hudson.test.MockQueueItemAuthenticator;
 import org.jvnet.hudson.test.TestExtension;
 import org.kohsuke.stapler.DataBoundConstructor;
 
+import java.io.File;
 import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -150,6 +152,36 @@ public class RegistryEndpointStepTest {
         r.assertBuildStatusSuccess(r.waitForCompletion(b));
         r.assertLogContains("docker login -u me -p ******** https://my-reg:1234", b);
         r.assertLogNotContains("s3cr3t", b);
+        });
+    }
+
+    @Issue("JENKINS-75948")
+    @Test
+    public void dockerFromBuildPath() throws Throwable {
+        assumeNotWindows();
+
+        rr.then(r -> {
+        IdCredentials registryCredentials = new UsernamePasswordCredentialsImpl(CredentialsScope.GLOBAL, "registryCreds", null, "me", "s3cr3t");
+        CredentialsProvider.lookupStores(r.jenkins).iterator().next().addCredentials(Domain.global(), registryCredentials);
+        // Like tools { dockerTool 'x' }: docker is only on the PATH of the build. mockDockerLogin means it never runs.
+        File toolBin = new File(r.jenkins.getRootDir(), "docker-tool/bin");
+        assertTrue(toolBin.mkdirs());
+        assertTrue(new File(toolBin, "docker").createNewFile());
+
+        WorkflowJob p = r.createProject(WorkflowJob.class, "prj");
+        p.setDefinition(new CpsFlowDefinition(
+                "node {\n" +
+                        "  withEnv(['PATH+DOCKER=" + toolBin.getAbsolutePath() + "']) {\n" +
+                        "    mockDockerLogin {\n" +
+                        "      withDockerRegistry(url: 'https://my-reg:1234', credentialsId: 'registryCreds') {\n" +
+                        "      }\n" +
+                        "    }\n" +
+                        "  }\n" +
+                        "}", true));
+        WorkflowRun b = r.buildAndAssertSuccess(p);
+        // the launcher quotes the path when it has a space, so check the path and the arguments separately
+        r.assertLogContains(toolBin.getAbsolutePath() + "/docker", b);
+        r.assertLogContains("login -u me -p ******** https://my-reg:1234", b);
         });
     }
 

@@ -94,7 +94,32 @@ public class RegistryEndpointStep extends Step {
             TaskListener listener = getContext().get(TaskListener.class);
             EnvVars envVars = getContext().get(EnvVars.class);
             String executable = DockerTool.getExecutable(step.toolName, getContext().get(Node.class), listener, envVars);
-            return step.registry.newKeyMaterialFactory(getContext().get(Run.class), getContext().get(FilePath.class), getContext().get(Launcher.class), envVars, listener, executable);
+            FilePath workspace = getContext().get(FilePath.class);
+            Launcher launcher = getContext().get(Launcher.class);
+            if (step.toolName == null && launcher.isUnix()) {
+                // The agent looks up a bare command in its own PATH, not the build's, which is where tools { dockerTool 'x' } puts docker.
+                String onPath = findOnPath(workspace, envVars.get("PATH"), executable);
+                if (onPath != null) {
+                    executable = onPath;
+                }
+            }
+            return step.registry.newKeyMaterialFactory(getContext().get(Run.class), workspace, launcher, envVars, listener, executable);
+        }
+
+        static @CheckForNull String findOnPath(@NonNull FilePath workspace, @CheckForNull String path, @NonNull String command) throws IOException, InterruptedException {
+            if (path == null || command.contains("/")) {
+                return null;
+            }
+            for (String dir : path.split(":")) {
+                if (!dir.startsWith("/")) {
+                    continue;
+                }
+                FilePath candidate = new FilePath(workspace.getChannel(), dir).child(command);
+                if (candidate.exists() && !candidate.isDirectory()) {
+                    return candidate.getRemote();
+                }
+            }
+            return null;
         }
 
     }
