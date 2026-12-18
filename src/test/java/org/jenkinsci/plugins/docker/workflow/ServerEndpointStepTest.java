@@ -105,8 +105,16 @@ public class ServerEndpointStepTest {
                 WorkflowJob p = story.j.jenkins.getItemByFullName("prj", WorkflowJob.class);
                 WorkflowRun b = p.getLastBuild();
                 story.j.assertLogContains("would be connecting to tcp://host:1234", story.j.assertBuildStatusSuccess(story.j.waitForCompletion(b)));
+                story.j.assertLogContains("Using Docker host tcp://host:1234", b);
             }
         });
+    }
+
+    @Test public void withoutPassword() {
+        assertEquals("tcp://me:****@host:2376", ServerEndpointStep.withoutPassword("tcp://me:s3cr3t@host:2376"));
+        assertEquals("tcp://host:2376", ServerEndpointStep.withoutPassword("tcp://host:2376"));
+        assertEquals("unix:///var/run/docker.sock", ServerEndpointStep.withoutPassword("unix:///var/run/docker.sock"));
+        assertEquals("ssh://me@host", ServerEndpointStep.withoutPassword("ssh://me@host"));
     }
 
     @Test public void stepExecutionWithCredentials() {

@@ -28,6 +28,7 @@ import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
 import hudson.FilePath;
 import hudson.model.Run;
+import hudson.model.TaskListener;
 import java.io.IOException;
 import java.util.Objects;
 import java.util.Set;
@@ -68,9 +69,18 @@ public class ServerEndpointStep extends Step {
         }
 
         @Override protected KeyMaterialFactory newKeyMaterialFactory() throws IOException, InterruptedException {
+            String uri = step.server.getUri();
+            if (uri != null) {
+                getContext().get(TaskListener.class).getLogger().println("Using Docker host " + withoutPassword(uri));
+            }
             return step.server.newKeyMaterialFactory(getContext().get(Run.class), getContext().get(FilePath.class).getChannel());
         }
 
+    }
+
+    /** Masks the password of a {@code user:password@} part so it does not end up in the build log. */
+    static String withoutPassword(String uri) {
+        return uri.replaceFirst("//([^/:@]*):[^/@]*@", "//$1:****@");
     }
 
     /** @deprecated only here for binary compatibility */
@@ -101,7 +111,7 @@ public class ServerEndpointStep extends Step {
         }
 
         @Override public Set<? extends Class<?>> getRequiredContext() {
-            return ImmutableSet.of(Run.class, FilePath.class);
+            return ImmutableSet.of(Run.class, FilePath.class, TaskListener.class);
         }
 
         // TODO allow DockerServerEndpoint fields to be inlined, as in RegistryEndpointStep, so Docker.groovy can say simply: script.withDockerServer(uri: uri, credentialsId: credentialsId) {…}
