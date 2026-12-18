@@ -42,6 +42,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Arrays;
 
 /**
  * @author <a href="mailto:tom.fennelly@gmail.com">tom.fennelly@gmail.com</a>
@@ -169,5 +170,32 @@ public class DockerClientTest {
             }
         };
         return new DockerClient(launcher, null, null);
+    }
+
+    @Test
+    public void test_run_user_args_last() throws Exception {
+        List<String> launched = new ArrayList<>();
+        Launcher launcher = new Launcher.DummyLauncher(StreamTaskListener.fromStderr()) {
+            @Override public Proc launch(ProcStarter starter) throws IOException {
+                launched.addAll(starter.cmds());
+                starter.stdout().write("c1".getBytes(StandardCharsets.UTF_8));
+                return new Proc() {
+                    @Override public boolean isAlive() { return false; }
+                    @Override public void kill() {}
+                    @Override public int join() { return 0; }
+                    @Override public InputStream getStdout() { return null; }
+                    @Override public InputStream getStderr() { return null; }
+                    @Override public OutputStream getStdin() { return null; }
+                };
+            }
+        };
+        EnvVars containerEnv = new EnvVars("MY_VAR", "value1");
+        new DockerClient(launcher, null, null).run(new EnvVars(), "img", "-e MY_VAR=value2 -w /other", "/ws",
+                Collections.singletonMap("/ws", "/ws"), Collections.<String>emptyList(), containerEnv, "1000:1000", "cat");
+        // user args come right before the image, after the step's own -w/-v/-e, so they win
+        int image = launched.indexOf("img");
+        Assert.assertEquals(Arrays.asList("-e", "MY_VAR=value2", "-w", "/other", "img", "cat"), launched.subList(image - 4, launched.size()));
+        Assert.assertTrue(launched.indexOf("MY_VAR=value1") < image - 4);
+        Assert.assertTrue(launched.indexOf("/ws") < image - 4);
     }
 }
