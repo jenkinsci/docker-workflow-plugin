@@ -363,6 +363,22 @@ public class DockerDSLTest {
         });
     }
 
+    @Issue("JENKINS-65728")
+    @Test public void withToolAddsHomeToPath() {
+        story.addStep(new Statement() {
+            @Override public void evaluate() throws Throwable {
+                assumeNotWindows();
+                story.j.jenkins.getDescriptorByType(DockerTool.DescriptorImpl.class).setInstallations(new DockerTool("static", "/opt/docker-static", Collections.<ToolProperty<?>>emptyList()));
+                WorkflowJob p = story.j.jenkins.createProject(WorkflowJob.class, "prj");
+                p.setDefinition(new CpsFlowDefinition(
+                "docker.withTool('static') {\n" +
+                "  sh 'echo PATH=$PATH'\n" +
+                "}", true));
+                story.j.assertLogContains("PATH=/opt/docker-static/bin:/opt/docker-static:", story.j.assertBuildStatusSuccess(p.scheduleBuild2(0)));
+            }
+        });
+    }
+
     @Test public void tag() {
         story.addStep(new Statement() {
             @Override public void evaluate() throws Throwable {
