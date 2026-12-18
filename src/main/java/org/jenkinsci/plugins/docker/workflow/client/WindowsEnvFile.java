@@ -55,13 +55,21 @@ final class WindowsEnvFile {
         }
         VirtualChannel channel = launcher.getChannel();
         if (channel == null) {
-            throw new IOException("Cannot create a private Docker environment file without an agent channel.");
+            LOGGER.warning("Could not create a private Docker environment file on the Windows agent; "
+                    + "falling back to inline -e arguments.");
+            return inlineFallback(environment);
         }
         try {
             return new Prepared(channel, channel.call(new CreateFile(contents.toString())), arguments.inlineEntries, environment);
         } catch (IOException | RuntimeException e) {
-            throw new IOException("Could not create a private Docker environment file on the Windows agent: " + safeSetupReason(e));
+            LOGGER.warning("Could not create a private Docker environment file on the Windows agent; "
+                    + "falling back to inline -e arguments (" + safeSetupReason(e) + ").");
+            return inlineFallback(environment);
         }
+    }
+
+    private static Prepared inlineFallback(Collection<String> environment) {
+        return new Prepared(null, null, List.copyOf(environment), environment);
     }
 
     static EnvironmentArguments partitionEnvironment(Collection<String> environment, List<String> options) {
