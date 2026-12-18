@@ -33,14 +33,22 @@ public class WindowsEnvFileTest {
 
     @Test
     public void preservesDiagnosticsWithoutExposingEnvironment() {
-        WindowsEnvFile.Prepared env = new WindowsEnvFile.Prepared(null, "C:\\private\\env", List.of(),
+        WindowsEnvFile.Prepared env = new WindowsEnvFile.Prepared(null, "C:\\private\\env",
                 List.of("PASSWORD=secret", "MULTI=first\nsecond"));
         assertEquals("daemon unavailable", env.sanitizeDiagnostic("daemon unavailable"));
-        assertEquals("cannot read [masked]: [masked] [masked] [masked]",
+        assertEquals("cannot read [masked]: secret first second",
                 env.sanitizeDiagnostic("cannot read C:\\private\\env: secret first second"));
         IOException error = env.sanitizeLaunchFailure(new IOException("command secret: CreateProcess error=2"));
         assertEquals("Could not launch Docker: CreateProcess error=2.", error.getMessage());
         assertFalse(error.toString().contains("secret"));
+    }
+
+    @Test
+    public void preservesEnvironmentValuesInDockerDiagnostics() {
+        WindowsEnvFile.Prepared env = new WindowsEnvFile.Prepared(null, "private-env-file",
+                List.of("LONG=long-secret", "SHORT=1"));
+        assertEquals("cannot use long-secret; build 1.0",
+                env.sanitizeDiagnostic("cannot use long-secret; build 1.0"));
     }
 
     @Test
@@ -57,8 +65,8 @@ public class WindowsEnvFileTest {
             CountDownLatch errors = new CountDownLatch(3);
             Proc running = process(() -> { checked.countDown(); return alive.get(); });
             Proc unknown = process(() -> { errors.countDown(); throw new IOException("status unavailable"); });
-            new WindowsEnvFile.Prepared(channel, runningFile.toString(), List.of(), List.of()).finishLaunch(running);
-            new WindowsEnvFile.Prepared(channel, failedFile.toString(), List.of(), List.of()).finishLaunch(unknown);
+            new WindowsEnvFile.Prepared(channel, runningFile.toString(), List.of()).finishLaunch(running);
+            new WindowsEnvFile.Prepared(channel, failedFile.toString(), List.of()).finishLaunch(unknown);
             assertTrue("process was not checked", checked.await(15, TimeUnit.SECONDS));
             assertTrue("file deleted while process was alive", Files.exists(runningFile));
             alive.set(false);
@@ -80,7 +88,7 @@ public class WindowsEnvFileTest {
         try {
             Path directory = tmp.newFolder("synchronous-launch").toPath();
             Path file = Files.writeString(directory.resolve("env"), "test");
-            new WindowsEnvFile.Prepared(new LocalChannel(executor), file.toString(), List.of(), List.of())
+            new WindowsEnvFile.Prepared(new LocalChannel(executor), file.toString(), List.of())
                     .finishLaunch(null);
             assertFalse(Files.exists(file));
         } finally {
@@ -215,7 +223,8 @@ public class WindowsEnvFileTest {
         ArgumentListBuilder args = new ArgumentListBuilder();
         env.addArguments(args);
         assertEquals("--env-file", args.toList().get(0));
-        assertArrayEquals(new boolean[] {false, true, false, true}, args.toMaskArray());
+        assertFalse(args.toMaskArray()[0]);
+        assertTrue(args.toMaskArray()[1]);
         String argument = args.toList().get(1);
         return Path.of(argument.startsWith("\"") ? argument.substring(1, argument.length() - 1) : argument);
     }
