@@ -173,6 +173,24 @@ public class DockerClient {
     }
 
     /**
+     * Get the latest output of a container, for diagnostics.
+     *
+     * @param launchEnv Docker client launch environment.
+     * @param containerId The container ID.
+     * @return what the container printed to stdout, then to stderr; or {@code null} if {@code docker logs} failed
+     */
+    public @CheckForNull String logs(@NonNull EnvVars launchEnv, @NonNull String containerId) throws IOException, InterruptedException {
+        LaunchResult result = launch(launchEnv, true, "logs", "--tail", "100", containerId);
+        if (result.getStatus() != 0) {
+            return null;
+        }
+        if (result.getOut().isEmpty() || result.getErr().isEmpty()) {
+            return result.getOut() + result.getErr();
+        }
+        return result.getOut() + "\n" + result.getErr();
+    }
+
+    /**
      * Stop a container.
      * 
      * <p>                              
