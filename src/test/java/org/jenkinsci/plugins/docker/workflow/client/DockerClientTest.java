@@ -39,7 +39,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 
 /**
  * @author <a href="mailto:tom.fennelly@gmail.com">tom.fennelly@gmail.com</a>
@@ -108,6 +110,47 @@ public class DockerClientTest {
         Assert.assertFalse(clientPrinting("Docker version 27.5.1, build 9f9e405\n").isPodman());
         // podman's own number, which Docker's feature gates must not be applied to
         Assert.assertEquals(new VersionNumber("4.9.3"), DockerClient.parseVersionNumber("podman version 4.9.3"));
+    }
+
+    @Test
+    public void test_stop_container_already_gone() throws Exception {
+        List<List<String>> launched = new ArrayList<>();
+        DockerClient client = clientFailing("Error response from daemon: No such container: abc\n", launched);
+        client.stop(new EnvVars(), "abc");
+        // nothing left to remove
+        Assert.assertEquals(1, launched.size());
+        Assert.assertEquals("stop", launched.get(0).get(1));
+        launched.clear();
+        client.rm(new EnvVars(), "abc");
+        Assert.assertEquals(1, launched.size());
+    }
+
+    @Test
+    public void test_stop_failure_includes_error() throws Exception {
+        DockerClient client = clientFailing("Cannot connect to the Docker daemon\n", new ArrayList<>());
+        IOException x = Assert.assertThrows(IOException.class, () -> client.stop(new EnvVars(), "abc"));
+        Assert.assertTrue(x.getMessage(), x.getMessage().contains("Cannot connect to the Docker daemon"));
+        x = Assert.assertThrows(IOException.class, () -> client.rm(new EnvVars(), "abc"));
+        Assert.assertTrue(x.getMessage(), x.getMessage().contains("Cannot connect to the Docker daemon"));
+    }
+
+    // A DockerClient whose docker command prints stderr and exits 1, recording each command line.
+    private static DockerClient clientFailing(String stderr, List<List<String>> launched) {
+        Launcher launcher = new Launcher.DummyLauncher(StreamTaskListener.fromStderr()) {
+            @Override public Proc launch(ProcStarter starter) throws IOException {
+                launched.add(new ArrayList<>(starter.cmds()));
+                starter.stderr().write(stderr.getBytes(StandardCharsets.UTF_8));
+                return new Proc() {
+                    @Override public boolean isAlive() { return false; }
+                    @Override public void kill() {}
+                    @Override public int join() { return 1; }
+                    @Override public InputStream getStdout() { return null; }
+                    @Override public InputStream getStderr() { return null; }
+                    @Override public OutputStream getStdin() { return null; }
+                };
+            }
+        };
+        return new DockerClient(launcher, null, null);
     }
 
     // A DockerClient whose docker command prints versionOutput and exits 0.
