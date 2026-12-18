@@ -169,9 +169,11 @@ public class RegistryEndpointStep extends Step {
         if (toAuths == null) {
             toAuths = new JSONObject();
         }
-        for (Object key : fromAuths.keySet()) {
+        for (Object o : fromAuths.entrySet()) {
+            Map.Entry<?, ?> entry = (Map.Entry<?, ?>) o;
+            String key = (String) entry.getKey();
             if (!toAuths.containsKey(key)) {
-                toAuths.put((String) key, fromAuths.get(key));
+                toAuths.put(key, entry.getValue());
             }
         }
         toJson.put("auths", toAuths);
