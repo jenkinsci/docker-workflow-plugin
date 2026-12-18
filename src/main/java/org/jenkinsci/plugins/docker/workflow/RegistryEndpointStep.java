@@ -40,7 +40,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import net.sf.json.JSONObject;
 import org.jenkinsci.plugins.docker.commons.credentials.DockerRegistryEndpoint;
+import org.jenkinsci.plugins.docker.commons.credentials.KeyMaterial2;
 import org.jenkinsci.plugins.docker.commons.credentials.KeyMaterialFactory;
 import org.jenkinsci.plugins.docker.commons.tools.DockerTool;
 import org.jenkinsci.plugins.structs.describable.CustomDescribableModel;
@@ -53,6 +57,8 @@ import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.DataBoundSetter;
 
 public class RegistryEndpointStep extends Step {
+
+    private static final Logger LOGGER = Logger.getLogger(RegistryEndpointStep.class.getName());
     
     private final @NonNull DockerRegistryEndpoint registry;
     private @CheckForNull String toolName;
@@ -106,6 +112,31 @@ public class RegistryEndpointStep extends Step {
             return step.registry.newKeyMaterialFactory(getContext().get(Run.class), workspace, launcher, envVars, listener, executable);
         }
 
+        /**
+         * docker-commons gives each withDockerRegistry block a fresh DOCKER_CONFIG without any auths, so a nested block
+         * would lose the login of the enclosing one. Carry the enclosing block's auths over to keep both usable.
+         */
+        @Override protected void materialized(KeyMaterial2 material) throws IOException, InterruptedException {
+            String outer = getContext().get(EnvVars.class).get("DOCKER_CONFIG");
+            String inner = material.env().get("DOCKER_CONFIG");
+            FilePath workspace = getContext().get(FilePath.class);
+            if (outer == null || inner == null || outer.equals(inner) || workspace == null) {
+                return;
+            }
+            FilePath outerDir = new FilePath(workspace.getChannel(), outer);
+            FilePath innerDir = new FilePath(workspace.getChannel(), inner);
+            // Only a config written by an enclosing withDockerRegistry, which lives next to ours; never a user's own DOCKER_CONFIG.
+            FilePath outerParent = outerDir.getParent();
+            if (outerParent == null || !outerParent.equals(innerDir.getParent())) {
+                return;
+            }
+            try {
+                copyAuths(outerDir.child("config.json"), innerDir.child("config.json"));
+            } catch (IOException | RuntimeException x) {
+                LOGGER.log(Level.WARNING, "could not carry over the enclosing registry login", x);
+            }
+        }
+
         static @CheckForNull String findOnPath(@NonNull FilePath workspace, @CheckForNull String path, @NonNull String command) throws IOException, InterruptedException {
             if (path == null || command.contains("/")) {
                 return null;
@@ -122,6 +153,31 @@ public class RegistryEndpointStep extends Step {
             return null;
         }
 
+    }
+
+    /** Adds the auths of {@code from} that {@code to} does not have yet. */
+    static void copyAuths(@NonNull FilePath from, @NonNull FilePath to) throws IOException, InterruptedException {
+        if (!from.exists()) {
+            return;
+        }
+        JSONObject fromAuths = JSONObject.fromObject(from.readToString()).optJSONObject("auths");
+        if (fromAuths == null || fromAuths.isEmpty()) {
+            return;
+        }
+        JSONObject toJson = to.exists() ? JSONObject.fromObject(to.readToString()) : new JSONObject();
+        JSONObject toAuths = toJson.optJSONObject("auths");
+        if (toAuths == null) {
+            toAuths = new JSONObject();
+        }
+        for (Object o : fromAuths.entrySet()) {
+            Map.Entry<?, ?> entry = (Map.Entry<?, ?>) o;
+            String key = (String) entry.getKey();
+            if (!toAuths.containsKey(key)) {
+                toAuths.put(key, entry.getValue());
+            }
+        }
+        toJson.put("auths", toAuths);
+        to.write(toJson.toString(), "UTF-8");
     }
 
     /** @deprecated only here for binary compatibility */
