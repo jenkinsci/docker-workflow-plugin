@@ -5,6 +5,7 @@ import hudson.Launcher;
 import hudson.Proc;
 import hudson.model.TaskListener;
 import hudson.remoting.LocalChannel;
+import hudson.remoting.VirtualChannel;
 import hudson.util.ArgumentListBuilder;
 import java.io.IOException;
 import java.io.InputStream;
@@ -146,6 +147,23 @@ public class WindowsEnvFileTest {
         assertEquals(List.of("-e", "MODE=synthetic-secret", "-e", "\"MULTI=first\nsecond\""), args.toList());
         assertArrayEquals(new boolean[] {false, true, false, true}, args.toMaskArray());
         assertFalse(args.toString().contains("synthetic-secret"));
+    }
+
+    @Test
+    public void fallsBackToInlineArgumentsWhenPrivateFileCannotBeCreated() throws Exception {
+        Launcher launcherWithoutChannel = new Launcher.LocalLauncher(TaskListener.NULL) {
+            @Override public VirtualChannel getChannel() {
+                return null;
+            }
+        };
+        List<String> environment = List.of("SAFE=value", "MULTI=first\nsecond");
+        WindowsEnvFile.Prepared env = WindowsEnvFile.prepare(launcherWithoutChannel, environment, List.of());
+
+        assertFalse(env.usesFile());
+        ArgumentListBuilder args = new ArgumentListBuilder();
+        env.addArguments(args);
+        assertEquals(List.of("-e", "SAFE=value", "-e", "\"MULTI=first\nsecond\""), args.toList());
+        assertArrayEquals(new boolean[] {false, true, false, true}, args.toMaskArray());
     }
 
     @Test
