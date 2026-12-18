@@ -23,36 +23,41 @@
  */
 package org.jenkinsci.plugins.docker.workflow.client;
 
-import org.jenkinsci.plugins.docker.workflow.DockerTestUtil;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import hudson.EnvVars;
 import hudson.Launcher;
 import hudson.Proc;
 import hudson.model.TaskListener;
 import hudson.util.StreamTaskListener;
 import hudson.util.VersionNumber;
-import org.jenkinsci.plugins.docker.commons.fingerprint.ContainerRecord;
-import org.junit.Assert;
-import org.junit.Before;
-import org.junit.Test;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
-import java.util.Arrays;
+import org.jenkinsci.plugins.docker.commons.fingerprint.ContainerRecord;
+import org.jenkinsci.plugins.docker.workflow.DockerTestUtil;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 /**
  * @author <a href="mailto:tom.fennelly@gmail.com">tom.fennelly@gmail.com</a>
  */
-public class DockerClientTest {
+class DockerClientTest {
 
     private DockerClient dockerClient;
-    
-    @Before
-    public void setup() throws Exception {
+
+    @BeforeEach
+    void setup() throws Exception {
         DockerTestUtil.assumeDocker();
 
         // Set stuff up for the test
@@ -63,76 +68,77 @@ public class DockerClientTest {
     }
 
     @Test
-    public void test_run() throws IOException, InterruptedException {
+    void test_run() throws Exception {
         // Pin to a specific sha256 hash of the image to avoid any potential issues with the image changing in the future.
         // Original image tag: docker:20.10.9-dind
         String image = "docker.io/library/docker@sha256:d842418d21545fde57c2512681d9bdc4ce0e54f2e0305a293ee20a9b6166932b";
         EnvVars launchEnv = DockerTestUtil.newDockerLaunchEnv();
         String containerId =
-                dockerClient.run(launchEnv, image, null, null, Collections.<String, String>emptyMap(), Collections.<String>emptyList(), new EnvVars(),
+                dockerClient.run(launchEnv, image, null, null, Collections.emptyMap(), Collections.emptyList(), new EnvVars(),
                         dockerClient.whoAmI(), "cat");
-        Assert.assertEquals(64, containerId.length());
+        assertEquals(64, containerId.length());
         ContainerRecord containerRecord = dockerClient.getContainerRecord(launchEnv, containerId);
-        Assert.assertEquals(dockerClient.inspect(launchEnv, image, ".Id"), containerRecord.getImageId());
-        Assert.assertTrue(containerRecord.getContainerName().length() > 0);
-        Assert.assertTrue(containerRecord.getHost().length() > 0);
-        Assert.assertTrue(containerRecord.getCreated() > 1000000000000L);
+        assertEquals(dockerClient.inspect(launchEnv, image, ".Id"), containerRecord.getImageId());
+        assertFalse(containerRecord.getContainerName().isEmpty());
+        assertFalse(containerRecord.getHost().isEmpty());
+        assertTrue(containerRecord.getCreated() > 1000000000000L);
 
         // Check that an anonymous volume was created mounted at /var/lib/docker
-        Assert.assertEquals(Collections.<String>singletonList("/var/lib/docker"), dockerClient.getVolumes(launchEnv, containerId));
+        assertEquals(Collections.singletonList("/var/lib/docker"), dockerClient.getVolumes(launchEnv, containerId));
         String anonymousVolumeName = dockerClient.inspect(launchEnv, containerId, "range .Mounts }}{{ .Name }}{{ end");
-        Assert.assertEquals(64, anonymousVolumeName.length());
+        assertEquals(64, anonymousVolumeName.length());
 
         // Also test that the stop works and cleans up after itself
-        Assert.assertNotNull(dockerClient.inspect(launchEnv, containerId, ".Name"));
+        assertNotNull(dockerClient.inspect(launchEnv, containerId, ".Name"));
         dockerClient.stop(launchEnv, containerId);
-        Assert.assertNull(dockerClient.inspect(launchEnv, containerId, ".Name"));
+        assertNull(dockerClient.inspect(launchEnv, containerId, ".Name"));
         // Check that the anonymous volume was removed
-        Assert.assertNull(dockerClient.inspect(launchEnv, anonymousVolumeName, ".Name"));
+        assertNull(dockerClient.inspect(launchEnv, anonymousVolumeName, ".Name"));
     }
 
     @Test
-    public void test_valid_version() {
+    void test_valid_version() {
         VersionNumber dockerVersion = DockerClient.parseVersionNumber("Docker version 1.5.0, build a8a31ef");
-        Assert.assertFalse(dockerVersion.isOlderThan(new VersionNumber("1.1")));
-        Assert.assertFalse(dockerVersion.isOlderThan(new VersionNumber("1.5")));
-        Assert.assertTrue(dockerVersion.isOlderThan(new VersionNumber("1.10")));
-    }
-    
-    @Test
-    public void test_invalid_version() {
-        Assert.assertNull(DockerClient.parseVersionNumber("xxx"));
+        assertFalse(dockerVersion.isOlderThan(new VersionNumber("1.1")));
+        assertFalse(dockerVersion.isOlderThan(new VersionNumber("1.5")));
+        assertTrue(dockerVersion.isOlderThan(new VersionNumber("1.10")));
     }
 
     @Test
-    public void test_is_podman() throws Exception {
-        Assert.assertTrue(clientPrinting("podman version 4.9.3\n").isPodman());
-        Assert.assertTrue(clientPrinting("podman version 5.8.9\n").isPodman());
-        Assert.assertFalse(clientPrinting("Docker version 27.5.1, build 9f9e405\n").isPodman());
+    void test_invalid_version() {
+        assertNull(DockerClient.parseVersionNumber("xxx"));
+    }
+
+    @Test
+    void test_is_podman() throws Exception {
+        assertTrue(clientPrinting("podman version 4.9.3\n").isPodman());
+        assertTrue(clientPrinting("podman version 5.8.9\n").isPodman());
+        assertFalse(clientPrinting("Docker version 27.5.1, build 9f9e405\n").isPodman());
         // podman's own number, which Docker's feature gates must not be applied to
-        Assert.assertEquals(new VersionNumber("4.9.3"), DockerClient.parseVersionNumber("podman version 4.9.3"));
+        assertEquals(new VersionNumber("4.9.3"),
+            DockerClient.parseVersionNumber("podman version 4.9.3"));
     }
 
     @Test
-    public void test_stop_container_already_gone() throws Exception {
+    void test_stop_container_already_gone() throws Exception {
         List<List<String>> launched = new ArrayList<>();
         DockerClient client = clientFailing("Error response from daemon: No such container: abc\n", launched);
         client.stop(new EnvVars(), "abc");
         // nothing left to remove
-        Assert.assertEquals(1, launched.size());
-        Assert.assertEquals("stop", launched.get(0).get(1));
+        assertEquals(1, launched.size());
+        assertEquals("stop", launched.get(0).get(1));
         launched.clear();
         client.rm(new EnvVars(), "abc");
-        Assert.assertEquals(1, launched.size());
+        assertEquals(1, launched.size());
     }
 
     @Test
-    public void test_stop_failure_includes_error() throws Exception {
+    void test_stop_failure_includes_error() {
         DockerClient client = clientFailing("Cannot connect to the Docker daemon\n", new ArrayList<>());
-        IOException x = Assert.assertThrows(IOException.class, () -> client.stop(new EnvVars(), "abc"));
-        Assert.assertTrue(x.getMessage(), x.getMessage().contains("Cannot connect to the Docker daemon"));
-        x = Assert.assertThrows(IOException.class, () -> client.rm(new EnvVars(), "abc"));
-        Assert.assertTrue(x.getMessage(), x.getMessage().contains("Cannot connect to the Docker daemon"));
+        IOException x = assertThrows(IOException.class, () -> client.stop(new EnvVars(), "abc"));
+        assertTrue(x.getMessage().contains("Cannot connect to the Docker daemon"), x.getMessage());
+        x = assertThrows(IOException.class, () -> client.rm(new EnvVars(), "abc"));
+        assertTrue(x.getMessage().contains("Cannot connect to the Docker daemon"), x.getMessage());
     }
 
     // A DockerClient whose docker command prints stderr and exits 1, recording each command line.
@@ -173,7 +179,7 @@ public class DockerClientTest {
     }
 
     @Test
-    public void test_run_user_args_last() throws Exception {
+    void test_run_user_args_last() throws Exception {
         List<String> launched = new ArrayList<>();
         Launcher launcher = new Launcher.DummyLauncher(StreamTaskListener.fromStderr()) {
             @Override public Proc launch(ProcStarter starter) throws IOException {
@@ -191,16 +197,20 @@ public class DockerClientTest {
         };
         EnvVars containerEnv = new EnvVars("MY_VAR", "value1");
         new DockerClient(launcher, null, null).run(new EnvVars(), "img", "-e MY_VAR=value2 -w /other", "/ws",
-                Collections.singletonMap("/ws", "/ws"), Collections.<String>emptyList(), containerEnv, "1000:1000", "cat");
+            Collections.singletonMap("/ws", "/ws"), Collections.emptyList(), containerEnv,
+            "1000:1000", "cat");
         // user args come right before the image, after the step's own -w/-v/-e, so they win
         int image = launched.indexOf("img");
-        Assert.assertEquals(Arrays.asList("-e", "MY_VAR=value2", "-w", "/other", "img", "cat"), launched.subList(image - 4, launched.size()));
-        Assert.assertTrue(launched.indexOf("MY_VAR=value1") < image - 4);
-        Assert.assertTrue(launched.indexOf("/ws") < image - 4);
+        assertEquals(Arrays.asList("-e", "MY_VAR=value2", "-w", "/other", "img", "cat"),
+            launched.subList(image - 4, launched.size()));
+        assertTrue(launched.indexOf("MY_VAR=value1") < image - 4);
+        assertTrue(launched.indexOf("/ws") < image - 4);
     }
 
     @Test
-    public void test_logs() throws Exception {
-        Assert.assertEquals("exec /entrypoint.sh: no such file or directory", clientPrinting("exec /entrypoint.sh: no such file or directory\n").logs(new EnvVars(), "c1"));
+    void test_logs() throws Exception {
+        assertEquals("exec /entrypoint.sh: no such file or directory",
+            clientPrinting("exec /entrypoint.sh: no such file or directory\n").logs(new EnvVars(),
+                "c1"));
     }
 }

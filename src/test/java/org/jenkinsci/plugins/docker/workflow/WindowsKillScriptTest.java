@@ -14,11 +14,12 @@ import java.security.MessageDigest;
 import java.util.List;
 import java.util.Locale;
 import org.jenkinsci.plugins.durabletask.FileMonitoringTask;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
-public class WindowsKillScriptTest {
+class WindowsKillScriptTest {
 
-    @Test public void scriptIsPackagedAsAscii() throws Exception {
+    @Test
+    void scriptIsPackagedAsAscii() throws Exception {
         String script = WithContainerStep.windowsKillScript();
         assertThat(script, containsString("[Parameter(Mandatory = $true)] [string] $Cookie"));
         byte[] bytes = script.getBytes(StandardCharsets.ISO_8859_1);
@@ -29,7 +30,8 @@ public class WindowsKillScriptTest {
     }
 
     /** Functions in the script only use their parameters and local variables, see the comment at its top. */
-    @Test public void scriptDoesNotShareStateBetweenFunctions() throws Exception {
+    @Test
+    void scriptDoesNotShareStateBetweenFunctions() throws Exception {
         String script = WithContainerStep.windowsKillScript();
         assertThat(script, containsString("Set-StrictMode -Version 3.0"));
         for (String scope : List.of("$script:", "$global:", "${script:", "${global:")) {
@@ -37,7 +39,8 @@ public class WindowsKillScriptTest {
         }
     }
 
-    @Test public void killCommand() {
+    @Test
+    void killCommand() {
         assertThat(WithContainerStep.windowsKillCommand("docker", "abc123", "pwsh", "C:/j/ws@tmp/docker-workflow/kill-windows.ps1", "durable-0123", "@"), is(List.of(
             "docker", "exec", "abc123",
             "pwsh", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "C:/j/ws@tmp/docker-workflow/kill-windows.ps1",
@@ -45,7 +48,8 @@ public class WindowsKillScriptTest {
     }
 
     /** On Windows the workspace path ends with a slash, which must not put the script inside the workspace. */
-    @Test public void scriptDirectoryIsWorkspaceTmpSibling() {
+    @Test
+    void scriptDirectoryIsWorkspaceTmpSibling() {
         for (String ws : List.of("C:/Jenkins/workspace/job/", "C:/Jenkins/workspace/job")) {
             FilePath dir = WithContainerStep.windowsKillDirectory(new FilePath((VirtualChannel) null, ws));
             // FilePath joins with backslashes when run on Windows
@@ -57,7 +61,8 @@ public class WindowsKillScriptTest {
      * {@code kill-windows.ps1} finds the processes of a step by recomputing durable-task's cookie from the
      * working directory on their command line. Fail here if durable-task changes how the cookie is computed.
      */
-    @Test public void cookieIsDigestOfWorkingDirectory() throws Exception {
+    @Test
+    void cookieIsDigestOfWorkingDirectory() throws Exception {
         Method cookieFor = FileMonitoringTask.class.getDeclaredMethod("cookieFor", FilePath.class);
         cookieFor.setAccessible(true);
         for (String path : List.of("C:\\Jenkins\\workspace\\my job", "C:\\Jenkins\\workspace\\pipeline@2\\sub dir")) {

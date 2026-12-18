@@ -24,6 +24,12 @@
 
 package org.jenkinsci.plugins.docker.workflow.declarative;
 
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.collection.IsCollectionWithSize.hasSize;
+import static org.hamcrest.core.IsInstanceOf.instanceOf;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
+
 import com.cloudbees.hudson.plugins.folder.Folder;
 import com.cloudbees.hudson.plugins.folder.properties.FolderCredentialsProvider;
 import com.cloudbees.plugins.credentials.CredentialsProvider;
@@ -41,12 +47,6 @@ import org.jenkinsci.plugins.pipeline.modeldefinition.AbstractModelDefTest;
 import org.junit.Assume;
 import org.junit.BeforeClass;
 import org.junit.Test;
-
-import static org.hamcrest.collection.IsCollectionWithSize.hasSize;
-import static org.hamcrest.core.IsInstanceOf.instanceOf;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertThat;
 
 /**
  * Tests {@link DeclarativeDockerUtils}.
@@ -91,7 +91,7 @@ public class DeclarativeDockerUtilsTest extends AbstractModelDefTest {
     }
 
     @Test
-    public void explicitRegistryDoesNotInheritConfiguredCredentials() throws Exception {
+    public void explicitRegistryDoesNotInheritConfiguredCredentials() {
         GlobalConfig.get().setRegistry(new DockerRegistryEndpoint("https://docker.registry", globalCred.getId()));
 
         DeclarativeDockerUtils.DockerRegistry other = DeclarativeDockerUtils.DockerRegistry.build("https://other.registry", null);
@@ -198,7 +198,7 @@ public class DeclarativeDockerUtilsTest extends AbstractModelDefTest {
 
     @Test
     public void runsOnCorrectSlave() throws Exception {
-        DockerTestUtil.assumeDocker();
+        DockerTestUtil.assumeDockerJUnit4();
         Slave s = j.createOnlineSlave();
         s.setLabelString("notthis");
         env(s).put("DOCKER_INDICATOR", "WRONG").set();
@@ -214,7 +214,7 @@ public class DeclarativeDockerUtilsTest extends AbstractModelDefTest {
 
     @Test
     public void runsOnSpecifiedSlave() throws Exception {
-        DockerTestUtil.assumeDocker();
+        DockerTestUtil.assumeDockerJUnit4();
         Slave s = j.createOnlineSlave();
         s.setLabelString("thisspec");
         env(s).put("DOCKER_INDICATOR", "SPECIFIED").set();

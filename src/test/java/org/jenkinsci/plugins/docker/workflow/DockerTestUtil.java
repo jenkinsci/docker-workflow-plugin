@@ -24,12 +24,9 @@
 package org.jenkinsci.plugins.docker.workflow;
 
 import hudson.EnvVars;
-import org.jenkinsci.plugins.docker.workflow.client.DockerClient;
 import hudson.Launcher;
 import hudson.util.StreamTaskListener;
 import hudson.util.VersionNumber;
-import org.junit.Assume;
-
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -39,8 +36,11 @@ import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
 import org.jenkinsci.plugins.docker.commons.tools.DockerTool;
+import org.jenkinsci.plugins.docker.workflow.client.DockerClient;
+import org.junit.AssumptionViolatedException;
+import org.junit.jupiter.api.Assumptions;
+import org.opentest4j.TestAbortedException;
 
 /**
  * @author <a href="mailto:tom.fennelly@gmail.com">tom.fennelly@gmail.com</a>
@@ -63,6 +63,14 @@ public class DockerTestUtil {
         WINDOWS
     }
 
+    public static void assumeDockerJUnit4() throws Exception {
+        try {
+            assumeDocker();
+        } catch (TestAbortedException ex) {
+            throw new AssumptionViolatedException(ex.getMessage());
+        }
+    }
+
     public static void assumeDocker() throws Exception {
         assumeDocker(DockerOsMode.LINUX, new VersionNumber(DEFAULT_MINIMUM_VERSION));
     }
@@ -79,7 +87,7 @@ public class DockerTestUtil {
                 .cmds(DockerTool.getExecutable(null, null, null, null), "ps")
                 .start()
                 .joinWithTimeout(DockerClient.CLIENT_TIMEOUT, TimeUnit.SECONDS, localLauncher.getListener());
-            Assume.assumeTrue("Docker working", status == 0);
+            Assumptions.assumeTrue(status == 0, "Docker working");
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             status = localLauncher
                 .launch()
@@ -88,28 +96,29 @@ public class DockerTestUtil {
                 .start()
                 .joinWithTimeout(DockerClient.CLIENT_TIMEOUT, TimeUnit.SECONDS, localLauncher.getListener());
             DockerOsMode cmdOsMode = DockerOsMode.valueOf(out.toString().trim().toUpperCase());
-            Assume.assumeTrue("Docker working", status == 0);
-            Assume.assumeTrue("Docker os mode " + osMode, osMode == cmdOsMode);
+            Assumptions.assumeTrue(status == 0, "Docker working");
+            Assumptions.assumeTrue(osMode == cmdOsMode, "Docker os mode " + osMode);
         } catch (IOException x) {
-            Assume.assumeNoException("have Docker installed", x);
+            Assumptions.assumeTrue(false, "have Docker installed: " + x);
         }
         DockerClient dockerClient = new DockerClient(localLauncher, null, null);
         if (dockerClient.isPodman()) {
             return; // podman numbers its own versions, not comparable to Docker's
         }
-        Assume.assumeFalse("Docker version not < " + minimumVersion.toString(), dockerClient.version().isOlderThan(minimumVersion));
+        Assumptions.assumeFalse(dockerClient.version().isOlderThan(minimumVersion),
+            "Docker version not < " + minimumVersion.toString());
     }
 
     public static void assumeWindows() throws Exception {
-        Assume.assumeTrue(System.getProperty("os.name").toLowerCase().contains("windows"));
+        Assumptions.assumeTrue(System.getProperty("os.name").toLowerCase().contains("windows"));
     }
 
     public static void assumeNotWindows() throws Exception {
-        Assume.assumeFalse(System.getProperty("os.name").toLowerCase().contains("windows"));
+        Assumptions.assumeFalse(System.getProperty("os.name").toLowerCase().contains("windows"));
     }
 
     public static void assumeDrive(char drive) throws Exception {
-        Assume.assumeTrue(new File(drive + ":/").exists());
+        Assumptions.assumeTrue(new File(drive + ":/").exists());
     }
 
     public static String getWindowsKernelVersion() throws Exception {

@@ -1,16 +1,16 @@
 package org.jenkinsci.plugins.docker.workflow.client;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import hudson.EnvVars;
 import hudson.Launcher;
 import hudson.Proc;
 import hudson.model.TaskListener;
 import hudson.util.StreamTaskListener;
-import org.jenkinsci.plugins.docker.commons.fingerprint.ContainerRecord;
-import org.jenkinsci.plugins.docker.workflow.DockerTestUtil;
-import org.junit.Assert;
-import org.junit.Before;
-import org.junit.Test;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -19,13 +19,17 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import org.jenkinsci.plugins.docker.commons.fingerprint.ContainerRecord;
+import org.jenkinsci.plugins.docker.workflow.DockerTestUtil;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
-public class WindowsDockerClientTest {
+class WindowsDockerClientTest {
 
     private DockerClient dockerClient;
 
-    @Before
-    public void setup() {
+    @BeforeEach
+    void setup() {
         TaskListener taskListener = StreamTaskListener.fromStderr();
         Launcher.LocalLauncher launcher = new Launcher.LocalLauncher(taskListener);
 
@@ -33,7 +37,7 @@ public class WindowsDockerClientTest {
     }
 
     @Test
-    public void test_run() throws Exception {
+    void test_run() throws Exception {
         DockerTestUtil.assumeDocker();
         EnvVars launchEnv = DockerTestUtil.newDockerLaunchEnv();
         String containerId = dockerClient.run(
@@ -47,22 +51,22 @@ public class WindowsDockerClientTest {
             dockerClient.whoAmI(),
             "cat");
 
-        Assert.assertEquals(64, containerId.length());
+        assertEquals(64, containerId.length());
         ContainerRecord containerRecord = dockerClient.getContainerRecord(launchEnv, containerId);
-        Assert.assertEquals(dockerClient.inspect(launchEnv, "busybox", ".Id"), containerRecord.getImageId());
-        Assert.assertTrue(containerRecord.getContainerName().length() > 0);
-        Assert.assertTrue(containerRecord.getHost().length() > 0);
-        Assert.assertTrue(containerRecord.getCreated() > 1000000000000L);
-        Assert.assertEquals(Collections.<String>emptyList(), dockerClient.getVolumes(launchEnv, containerId));
+        assertEquals(dockerClient.inspect(launchEnv, "busybox", ".Id"), containerRecord.getImageId());
+        assertFalse(containerRecord.getContainerName().isEmpty());
+        assertFalse(containerRecord.getHost().isEmpty());
+        assertTrue(containerRecord.getCreated() > 1000000000000L);
+        assertEquals(Collections.<String>emptyList(), dockerClient.getVolumes(launchEnv, containerId));
 
         // Also test that the stop works and cleans up after itself
-        Assert.assertNotNull(dockerClient.inspect(launchEnv, containerId, ".Name"));
+        assertNotNull(dockerClient.inspect(launchEnv, containerId, ".Name"));
         dockerClient.stop(launchEnv, containerId);
-        Assert.assertNull(dockerClient.inspect(launchEnv, containerId, ".Name"));
+        assertNull(dockerClient.inspect(launchEnv, containerId, ".Name"));
     }
 
     @Test
-    public void test_run_user_args_last() throws Exception {
+    void test_run_user_args_last() throws Exception {
         List<String> launched = new ArrayList<>();
         Launcher launcher = new Launcher.DummyLauncher(StreamTaskListener.fromStderr()) {
             @Override public Proc launch(ProcStarter starter) throws IOException {
@@ -79,10 +83,12 @@ public class WindowsDockerClientTest {
             }
         };
         new WindowsDockerClient(launcher, null, null).run(new EnvVars(), "img", "-w C:/other", "C:/ws",
-                Collections.singletonMap("C:/ws", "C:/ws"), Collections.<String>emptyList(), new EnvVars(), "", "cmd.exe");
+            Collections.singletonMap("C:/ws", "C:/ws"), Collections.emptyList(), new EnvVars(), "",
+            "cmd.exe");
         // user args come right before the image, after the step's own -w/-v, so they win
         int image = launched.indexOf("img");
-        Assert.assertEquals(Arrays.asList("-w", "C:/other", "img", "cmd.exe"), launched.subList(image - 2, launched.size()));
-        Assert.assertTrue(launched.indexOf("C:/ws") < image - 2);
+        assertEquals(Arrays.asList("-w", "C:/other", "img", "cmd.exe"),
+            launched.subList(image - 2, launched.size()));
+        assertTrue(launched.indexOf("C:/ws") < image - 2);
     }
 }
