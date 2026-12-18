@@ -537,4 +537,25 @@ public class DockerDSLTest {
             }
         });
     }
+
+    @Issue("https://github.com/jenkinsci/docker-workflow-plugin/issues/551")
+    @Test public void logs() {
+        story.addStep(new Statement() {
+            @Override public void evaluate() throws Throwable {
+                assumeDocker();
+                WorkflowJob p = story.j.jenkins.createProject(WorkflowJob.class, "prj");
+                p.setDefinition(new CpsFlowDefinition(
+                    "node {\n" +
+                        "  docker.image('busybox').withRun('', 'printf %s%s logs- 551') { c ->\n" +
+                        "    sh \"docker wait ${c.id}\"\n" +
+                        "    c.logs()\n" +
+                        "    c.logs('--tail 1')\n" +
+                        "  }\n" +
+                    "}", true));
+                WorkflowRun b = story.j.assertBuildStatusSuccess(p.scheduleBuild2(0));
+                story.j.assertLogContains("logs-551", b);
+                story.j.assertLogContains("docker logs --tail 1", b);
+            }
+        });
+    }
 }
