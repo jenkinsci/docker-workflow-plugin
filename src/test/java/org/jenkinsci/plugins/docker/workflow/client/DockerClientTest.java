@@ -198,4 +198,9 @@ public class DockerClientTest {
         Assert.assertTrue(launched.indexOf("MY_VAR=value1") < image - 4);
         Assert.assertTrue(launched.indexOf("/ws") < image - 4);
     }
+
+    @Test
+    public void test_logs() throws Exception {
+        Assert.assertEquals("exec /entrypoint.sh: no such file or directory", clientPrinting("exec /entrypoint.sh: no such file or directory\n").logs(new EnvVars(), "c1"));
+    }
 }

@@ -268,8 +268,15 @@ public class WithContainerStep extends AbstractStepImpl {
 
             String command = launcher.isUnix() ? "cat" : "cmd.exe";
             container = dockerClient.run(env, step.image, step.args, ws, volumes, volumesFromContainers, envReduced, dockerClient.whoAmI(), /* expected to hang until killed */ command);
-            final List<String> ps = dockerClient.listProcess(env, container);
+            final List<String> ps;
+            try {
+                ps = dockerClient.listProcess(env, container);
+            } catch (IOException x) {
+                printLogs(dockerClient, container);
+                throw x;
+            }
             if (!ps.contains(command)) {
+                printLogs(dockerClient, container);
                 listener.error(
                     "The container started but didn't run the expected command. " +
                         "Please double check your ENTRYPOINT does execute the command passed as docker run argument, " +
@@ -294,6 +301,19 @@ public class WithContainerStep extends AbstractStepImpl {
                 }
             }
             return dockerEnv;
+        }
+
+        /** Best effort: shows why a container did not start as expected, e.g. an error from its ENTRYPOINT. */
+        private void printLogs(DockerClient dockerClient, String id) throws InterruptedException {
+            try {
+                String logs = dockerClient.logs(env, id);
+                if (logs != null && !logs.isEmpty()) {
+                    listener.getLogger().println("Output of container " + id + ":");
+                    listener.getLogger().println(logs);
+                }
+            } catch (IOException x) {
+                LOGGER.log(Level.FINE, "could not get the logs of container " + id, x);
+            }
         }
 
         private String getPath(FilePath filePath)
