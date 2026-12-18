@@ -12,6 +12,8 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -54,8 +56,8 @@ public class WindowsEnvFileTest {
             CountDownLatch errors = new CountDownLatch(3);
             Proc running = process(() -> { checked.countDown(); return alive.get(); });
             Proc unknown = process(() -> { errors.countDown(); throw new IOException("status unavailable"); });
-            new WindowsEnvFile.Prepared(channel, runningFile.toString(), List.of(), List.of()).finishLaunch(running, null);
-            new WindowsEnvFile.Prepared(channel, failedFile.toString(), List.of(), List.of()).finishLaunch(unknown, null);
+            new WindowsEnvFile.Prepared(channel, runningFile.toString(), List.of(), List.of()).finishLaunch(running);
+            new WindowsEnvFile.Prepared(channel, failedFile.toString(), List.of(), List.of()).finishLaunch(unknown);
             assertTrue("process was not checked", checked.await(15, TimeUnit.SECONDS));
             assertTrue("file deleted while process was alive", Files.exists(runningFile));
             alive.set(false);
@@ -72,14 +74,14 @@ public class WindowsEnvFileTest {
     }
 
     @Test
-    public void retainsFileOnSynchronousIOException() throws Exception {
+    public void deletesFileAfterSynchronousLaunch() throws Exception {
         ExecutorService executor = Executors.newSingleThreadExecutor();
         try {
-            Path directory = tmp.newFolder("failed-launch").toPath();
+            Path directory = tmp.newFolder("synchronous-launch").toPath();
             Path file = Files.writeString(directory.resolve("env"), "test");
             new WindowsEnvFile.Prepared(new LocalChannel(executor), file.toString(), List.of(), List.of())
-                    .finishLaunch(null, new IOException("join failed"));
-            assertTrue(Files.exists(file));
+                    .finishLaunch(null);
+            assertFalse(Files.exists(file));
         } finally {
             executor.shutdownNow();
         }
@@ -165,24 +167,29 @@ public class WindowsEnvFileTest {
                 }
             }
         } finally {
-            first.finishLaunch(null, null);
-            second.finishLaunch(null, null);
+            first.finishLaunch(null);
+            second.finishLaunch(null);
         }
         assertFalse(Files.exists(firstPath));
         assertFalse(Files.exists(secondPath));
     }
 
     @Test
-    public void retainsFileWhenLaunchIsInterrupted() throws Exception {
+    public void recoversOldOrphanedFile() throws Exception {
         assumeTrue(Functions.isWindows());
-        WindowsEnvFile.Prepared env = WindowsEnvFile.prepare(launcher, List.of("VALUE=test", "MULTI=first\nsecond"), List.of());
-        Path path = envPath(env);
+        WindowsEnvFile.Prepared orphan = WindowsEnvFile.prepare(launcher, List.of("VALUE=test"), List.of());
+        Path orphanPath = envPath(orphan);
+        WindowsEnvFile.Prepared current = null;
         try {
-            env.finishLaunch(null, new InterruptedException());
-            assertTrue(Files.exists(path));
+            Files.setLastModifiedTime(orphanPath.getParent(), FileTime.from(Instant.now().minusSeconds(25 * 60 * 60)));
+            current = WindowsEnvFile.prepare(launcher, List.of("VALUE=another"), List.of());
+            assertFalse(Files.exists(orphanPath));
         } finally {
-            Files.deleteIfExists(path);
-            Files.deleteIfExists(path.getParent());
+            if (current != null) {
+                current.finishLaunch(null);
+            }
+            Files.deleteIfExists(orphanPath);
+            Files.deleteIfExists(orphanPath.getParent());
         }
     }
 

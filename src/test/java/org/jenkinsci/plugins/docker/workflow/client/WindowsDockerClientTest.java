@@ -22,10 +22,13 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class WindowsDockerClientTest {
 
@@ -71,6 +74,37 @@ public class WindowsDockerClientTest {
         Assert.assertEquals("workspace", starter.pwd().getRemote());
         Assert.assertSame(stdout, starter.stdout());
         Assert.assertTrue(starter.quiet());
+    }
+
+    @Test
+    public void interruptedRunDeletesEnvironmentFile() throws Exception {
+        DockerTestUtil.assumeWindows();
+        AtomicReference<Path> envFile = new AtomicReference<>();
+        Proc process = new Proc() {
+            @Override public boolean isAlive() { return false; }
+            @Override public void kill() {}
+            @Override public int join() throws InterruptedException { throw new InterruptedException("test"); }
+            @Override public InputStream getStdout() { return InputStream.nullInputStream(); }
+            @Override public InputStream getStderr() { return InputStream.nullInputStream(); }
+            @Override public OutputStream getStdin() { return OutputStream.nullOutputStream(); }
+        };
+        Launcher launcher = new Launcher.LocalLauncher(TaskListener.NULL) {
+            @Override public Proc launch(ProcStarter starter) {
+                List<String> args = starter.cmds();
+                String path = args.get(args.indexOf("--env-file") + 1);
+                envFile.set(Path.of(path.startsWith("\"") ? path.substring(1, path.length() - 1) : path));
+                return process;
+            }
+        };
+        WindowsDockerClient client = new WindowsDockerClient(launcher, null, null);
+        try {
+            client.run(new EnvVars(), "example.invalid/image", null, null, Map.of(), List.of(),
+                    new EnvVars("VALUE", "test"), "user", "cmd.exe");
+            Assert.fail("Expected interruption");
+        } catch (InterruptedException expected) {
+            Assert.assertFalse(Files.exists(envFile.get()));
+            Assert.assertFalse(Files.exists(envFile.get().getParent()));
+        }
     }
 
     @Issue("JENKINS-65404")

@@ -47,7 +47,6 @@ public class WindowsDockerClient extends DockerClient {
         List<String> environment = new ArrayList<>();
         containerEnv.forEach((name, value) -> environment.add(name + "=" + value));
         WindowsEnvFile.Prepared envFile = WindowsEnvFile.prepare(launcher, environment, options);
-        Exception launchFailure = null;
         LaunchResult result;
         try {
             envFile.addArguments(argb);
@@ -56,16 +55,9 @@ public class WindowsDockerClient extends DockerClient {
             argb.add(image).add(command);
             result = launch(launchEnv, false, null, argb);
         } catch (IOException e) {
-            launchFailure = e;
             throw envFile.sanitizeLaunchFailure(e);
-        } catch (InterruptedException e) {
-            launchFailure = e;
-            throw e;
-        } catch (RuntimeException e) {
-            launchFailure = e;
-            throw e;
         } finally {
-            envFile.finishLaunch(null, launchFailure);
+            envFile.finishLaunch(null);
         }
         if (result.getStatus() == 0) {
             return result.getOut();
@@ -88,20 +80,15 @@ public class WindowsDockerClient extends DockerClient {
             throw new IOException("Interrupted while preparing the Docker environment.", e);
         }
         Proc proc = null;
-        Exception launchFailure = null;
         try {
             ArgumentListBuilder envArgs = new ArgumentListBuilder();
             envFile.addArguments(envArgs);
             proc = execWithEnvironment(starter, executable, container, workspace, hasWorkdir, true, envArgs);
             return proc;
         } catch (IOException e) {
-            launchFailure = e;
             throw envFile.sanitizeLaunchFailure(e);
-        } catch (RuntimeException e) {
-            launchFailure = e;
-            throw e;
         } finally {
-            envFile.finishLaunch(proc, launchFailure);
+            envFile.finishLaunch(proc);
         }
     }
 
