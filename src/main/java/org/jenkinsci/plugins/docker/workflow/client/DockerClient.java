@@ -50,6 +50,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.StringTokenizer;
 import java.util.concurrent.TimeUnit;
@@ -184,7 +185,11 @@ public class DockerClient {
     public void stop(@NonNull EnvVars launchEnv, @NonNull String containerId) throws IOException, InterruptedException {
         LaunchResult result = launch(launchEnv, false, "stop", "-t", "1", containerId);
         if (result.getStatus() != 0) {
-            throw new IOException(String.format("Failed to kill container '%s'.", containerId));
+            if (isNoSuchContainer(result)) {
+                LOGGER.log(Level.FINE, "container {0} is already gone", containerId);
+                return;
+            }
+            throw new IOException(String.format("Failed to kill container '%s'. Error: %s", containerId, result.getErr()));
         }
         if (!SKIP_RM_ON_STOP) {
             rm(launchEnv, containerId);
@@ -201,8 +206,17 @@ public class DockerClient {
         LaunchResult result;
         result = launch(launchEnv, false, "rm", "-f", "--volumes", containerId);
         if (result.getStatus() != 0) {
-            throw new IOException(String.format("Failed to rm container '%s'.", containerId));
+            if (isNoSuchContainer(result)) {
+                LOGGER.log(Level.FINE, "container {0} is already gone", containerId);
+                return;
+            }
+            throw new IOException(String.format("Failed to rm container '%s'. Error: %s", containerId, result.getErr()));
         }
+    }
+
+    /** Whether a failed {@code docker stop} or {@code docker rm} failed only because the container no longer exists, e.g. after {@code --rm}. */
+    private static boolean isNoSuchContainer(@NonNull LaunchResult result) {
+        return result.getErr().toLowerCase(Locale.ENGLISH).contains("no such container");
     }
 
     /**
