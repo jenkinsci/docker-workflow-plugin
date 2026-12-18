@@ -20,6 +20,7 @@
         <dd>
             <p>
                 Specifies a registry URL such as <code>https://docker.mycorp.com/</code>, plus an optional credentials ID to connect to it.
+                Pass <code>null</code> or an empty URL to use Docker Hub, for example to log in to it with credentials.
             </p>
         </dd>
         <dt><code>withServer(uri[, credentialsId]) {…}</code></dt>

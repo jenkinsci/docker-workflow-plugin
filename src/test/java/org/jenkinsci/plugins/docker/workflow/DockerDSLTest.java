@@ -187,6 +187,29 @@ public class DockerDSLTest {
         });
     }
 
+    @Issue("https://github.com/jenkinsci/docker-workflow-plugin/issues/390")
+    @Test public void nullRegistryUrl() {
+        story.addStep(new Statement() {
+            @Override public void evaluate() throws Throwable {
+                assumeNotWindows();
+                WorkflowJob p = story.j.jenkins.createProject(WorkflowJob.class, "prj");
+                p.setDefinition(new CpsFlowDefinition(
+                    "docker.withRegistry(null) {\n" +
+                    "  echo \"image name is ${docker.image('whatever').imageName()}\"\n" +
+                    "}\n" +
+                    "docker.withRegistry('https://docker.my.com/') {\n" +
+                    "  docker.withRegistry('') {\n" +
+                    "    echo \"nested image name is ${docker.image('whatever').imageName()}\"\n" +
+                    "  }\n" +
+                    "}", true));
+                WorkflowRun b = story.j.assertBuildStatusSuccess(p.scheduleBuild2(0));
+                story.j.assertLogContains("image name is whatever", b);
+                story.j.assertLogContains("nested image name is whatever", b);
+                story.j.assertLogNotContains("null/whatever", b);
+            }
+        });
+    }
+
     @Test public void runArgs() {
         story.addStep(new Statement() {
             @Override public void evaluate() throws Throwable {
