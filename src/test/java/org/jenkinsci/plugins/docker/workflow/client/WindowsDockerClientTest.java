@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import hudson.EnvVars;
 import hudson.FilePath;
@@ -24,10 +25,13 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.jenkinsci.plugins.docker.commons.fingerprint.ContainerRecord;
 import org.jenkinsci.plugins.docker.workflow.DockerTestUtil;
 import org.junit.jupiter.api.BeforeEach;
@@ -77,6 +81,37 @@ class WindowsDockerClientTest {
         assertEquals("workspace", starter.pwd().getRemote());
         assertSame(stdout, starter.stdout());
         assertTrue(starter.quiet());
+    }
+
+    @Test
+    void interruptedRunDeletesEnvironmentFile() throws Exception {
+        DockerTestUtil.assumeWindows();
+        AtomicReference<Path> envFile = new AtomicReference<>();
+        Proc process = new Proc() {
+            @Override public boolean isAlive() { return false; }
+            @Override public void kill() {}
+            @Override public int join() throws InterruptedException { throw new InterruptedException("test"); }
+            @Override public InputStream getStdout() { return InputStream.nullInputStream(); }
+            @Override public InputStream getStderr() { return InputStream.nullInputStream(); }
+            @Override public OutputStream getStdin() { return OutputStream.nullOutputStream(); }
+        };
+        Launcher launcher = new Launcher.LocalLauncher(TaskListener.NULL) {
+            @Override public Proc launch(ProcStarter starter) {
+                List<String> args = starter.cmds();
+                String path = args.get(args.indexOf("--env-file") + 1);
+                envFile.set(Path.of(path.startsWith("\"") ? path.substring(1, path.length() - 1) : path));
+                return process;
+            }
+        };
+        WindowsDockerClient client = new WindowsDockerClient(launcher, null, null);
+        try {
+            client.run(new EnvVars(), "example.invalid/image", null, null, Map.of(), List.of(),
+                    new EnvVars("VALUE", "test"), "user", "cmd.exe");
+            fail("Expected interruption");
+        } catch (InterruptedException expected) {
+            assertFalse(Files.exists(envFile.get()));
+            assertFalse(Files.exists(envFile.get().getParent()));
+        }
     }
 
     @Issue("JENKINS-65404")

@@ -18,6 +18,7 @@ import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -38,6 +39,7 @@ final class WindowsEnvFile {
     private static final String DIRECTORY_PREFIX = "jenkins-docker-env-";
     private static final String DATA_FILE = "env";
     private static final String CLEANUP_MARKER = "completed";
+    private static final long ORPHAN_MAX_AGE_MILLIS = TimeUnit.DAYS.toMillis(1);
 
     private WindowsEnvFile() {}
 
@@ -211,14 +213,12 @@ final class WindowsEnvFile {
         }
 
         /** Called once per launch; a returned asynchronous process hands deletion to its watcher. */
-        public void finishLaunch(@CheckForNull Proc process, @CheckForNull Exception failure) {
+        public void finishLaunch(@CheckForNull Proc process) {
             if (!usesFile()) {
                 return;
             }
             if (process != null) {
                 watch(process, 0);
-            } else if (failure != null) {
-                warnUnconfirmedExit();
             } else {
                 delete(0);
             }
@@ -380,8 +380,14 @@ final class WindowsEnvFile {
     private static void recoverCompletedFiles(Path root) {
         try (var directories = Files.newDirectoryStream(root, DIRECTORY_PREFIX + "*")) {
             for (Path directory : directories) {
-                if (Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)
-                        && Files.isRegularFile(directory.resolve(CLEANUP_MARKER), LinkOption.NOFOLLOW_LINKS)) {
+                BasicFileAttributes attributes = Files.readAttributes(
+                        directory, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                boolean completed = attributes.isDirectory()
+                        && Files.isRegularFile(directory.resolve(CLEANUP_MARKER), LinkOption.NOFOLLOW_LINKS);
+                boolean orphaned = attributes.isDirectory()
+                        && attributes.lastModifiedTime().toMillis()
+                                < System.currentTimeMillis() - ORPHAN_MAX_AGE_MILLIS;
+                if (completed || orphaned) {
                     try {
                         requirePrivate(directory);
                         removeCompleted(directory);
