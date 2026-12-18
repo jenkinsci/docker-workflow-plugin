@@ -67,12 +67,23 @@ public class WithContainerStepDecoratorTest {
         assertEquals(WS, l.pwd);
     }
 
+    @Test public void emptyEnvNameIsDropped() throws Exception {
+        Launched l = launch(new VersionNumber("17.12.0"), false, WS, "FOO=bar", "=build", "=");
+        assertThat(l.cmds, hasItem("FOO=bar"));
+        assertThat(l.cmds, not(hasItem("=build")));
+        assertThat(l.cmds, not(hasItem("=")));
+    }
+
     private static final class Launched {
         List<String> cmds;
         String pwd;
     }
 
     private Launched launch(VersionNumber version, boolean podman, String dir) throws Exception {
+        return launch(version, podman, dir, "FOO=bar");
+    }
+
+    private Launched launch(VersionNumber version, boolean podman, String dir, String... envs) throws Exception {
         Launched launched = new Launched();
         Launcher recorder = new Launcher.DummyLauncher(StreamTaskListener.fromStdout()) {
             @Override public Proc launch(ProcStarter starter) {
@@ -93,7 +104,7 @@ public class WithContainerStepDecoratorTest {
         };
         WithContainerStep.Decorator decorator = new WithContainerStep.Decorator("c1", new EnvVars(), WS, null, version, podman);
         // A Unix agent's path as is: new File(dir) would turn it into \... on Windows.
-        decorator.decorate(recorder, r.jenkins).launch().cmds("pwd").pwd(new FilePath((VirtualChannel) null, dir)).envs("FOO=bar").join();
+        decorator.decorate(recorder, r.jenkins).launch().cmds("pwd").pwd(new FilePath((VirtualChannel) null, dir)).envs(envs).join();
         return launched;
     }
 

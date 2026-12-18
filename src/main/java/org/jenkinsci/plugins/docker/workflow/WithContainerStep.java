@@ -355,11 +355,11 @@ public class WithContainerStep extends AbstractStepImpl {
                     Set<String> envReduced = new TreeSet<String>(Arrays.asList(starter.envs()));
                     envReduced.removeAll(Arrays.asList(envHost));
 
-                    // Remove PATH or invalid variable during `exec` as well.
+                    // Remove PATH or invalid variable (empty name, e.g. "=build") during `exec` as well.
                     Iterator<String> it = envReduced.iterator();
                     while (it.hasNext()) {
                         final String envVar = it.next();
-                        if (envVar.startsWith("PATH=") || "=".equals(envVar.trim())) {
+                        if (envVar.startsWith("PATH=") || envVar.trim().startsWith("=")) {
                             it.remove();
                         }
                     }
