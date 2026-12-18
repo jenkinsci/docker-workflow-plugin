@@ -119,6 +119,13 @@
                 Runs <code>docker stop</code> and <code>docker rm</code> to shut down a container and remove its storage.
             </p>
         </dd>
+        <dt><code>Container.logs([args])</code></dt>
+        <dd>
+            <p>
+                Runs <code>docker logs</code> on the container and prints its output to the build log.
+                Additional <code>args</code> may be added, such as <code>'--tail 100 --timestamps'</code>.
+            </p>
+        </dd>
         <dt><code>Container.port(port)</code></dt>
         <dd>
             <p>

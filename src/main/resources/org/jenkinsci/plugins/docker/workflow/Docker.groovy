@@ -232,6 +232,12 @@ class Docker implements Serializable {
             }
         }
 
+        public void logs(String args = '') {
+            docker.script.withEnv(["JD_ID=${id}"]) {
+                docker.shell(isUnix, 'docker logs' + (args != '' ? ' ' + args : '') + ' "' + docker.asEnv(isUnix, 'JD_ID') + '"')
+            }
+        }
+
         public String port(int port) {
             docker.script.withEnv(["JD_ID=${id}", "JD_PORT=${port}"]) {
                 docker.shell(isUnix, [script: docker.noEcho(isUnix) + 'docker port "' + docker.asEnv(isUnix, 'JD_ID') + '" "' + docker.asEnv(isUnix, 'JD_PORT') + '"', returnStdout: true]).trim()
