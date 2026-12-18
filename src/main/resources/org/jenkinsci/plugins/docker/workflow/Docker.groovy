@@ -54,7 +54,9 @@ class Docker implements Serializable {
 
     public <V> V withTool(String toolName, Closure<V> body) {
         node {
-            script.withEnv(["PATH=${script.tool name: toolName, type: 'org.jenkinsci.plugins.docker.commons.tools.DockerTool'}/bin:${script.env.PATH}", "DOCKER_TOOL_NAME=${toolName}"]) {
+            def home = script.tool name: toolName, type: 'org.jenkinsci.plugins.docker.commons.tools.DockerTool'
+            // Installers such as the static docker-*.tgz put the binary in the tool home itself rather than in bin/.
+            script.withEnv(["PATH=${home}/bin:${home}:${script.env.PATH}", "DOCKER_TOOL_NAME=${toolName}"]) {
                 body()
             }
         }
