@@ -478,6 +478,26 @@ public class DockerDSLTest {
         });
     }
 
+    @Issue("https://github.com/jenkinsci/docker-workflow-plugin/issues/650")
+    @Test public void runOnWindows() {
+        story.addStep(new Statement() {
+            @Override public void evaluate() throws Throwable {
+                DockerTestUtil.assumeWindows();
+                DockerTestUtil.assumeDocker(DockerTestUtil.DockerOsMode.WINDOWS);
+                String releaseTag = DockerTestUtil.getWindowsImageTag();
+                WorkflowJob p = story.j.jenkins.createProject(WorkflowJob.class, "prj");
+                p.setDefinition(new CpsFlowDefinition(
+                    "node {\n" +
+                        "  def c = docker.image('mcr.microsoft.com/windows/nanoserver:" + releaseTag + "').run('', 'ping -t 127.0.0.1')\n" +
+                        "  echo \"container id is [${c.id}]\"\n" +
+                        "  c.stop()\n" +
+                    "}", true));
+                WorkflowRun b = story.j.assertBuildStatusSuccess(p.scheduleBuild2(0));
+                assertThat(JenkinsRule.getLog(b), matchesRegex("(?s).*container id is \\[[0-9a-f]{64}\\].*"));
+            }
+        });
+    }
+
     @Test public void port(){
         story.addStep(new Statement() {
             @Override public void evaluate() throws Throwable {

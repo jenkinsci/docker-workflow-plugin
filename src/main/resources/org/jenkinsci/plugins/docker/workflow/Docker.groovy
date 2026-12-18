@@ -86,6 +86,11 @@ class Docker implements Serializable {
         isUnix ? "\$${var}" : "%${var}%"
     }
 
+    // bat echoes each command into its output, so prefix scripts whose stdout we return with @ to keep cmd quiet.
+    String noEcho(boolean isUnix) {
+        isUnix ? '' : '@'
+    }
+
     public Image build(String image, String args = '.') {
         check(image)
         node {
@@ -159,7 +164,7 @@ class Docker implements Serializable {
         public Container run(String args = '', String command = "") {
             docker.node {
                 def isUnix = docker.script.isUnix()
-                def container = docker.shell(isUnix, [script: "docker run -d${args != '' ? ' ' + args : ''} ${id}${command != '' ? ' ' + command : ''}", returnStdout: true]).trim()
+                def container = docker.shell(isUnix, [script: docker.noEcho(isUnix) + "docker run -d${args != '' ? ' ' + args : ''} ${id}${command != '' ? ' ' + command : ''}", returnStdout: true]).trim()
                 new Container(docker, container, isUnix)
             }
         }
@@ -220,7 +225,7 @@ class Docker implements Serializable {
 
         public String port(int port) {
             docker.script.withEnv(["JD_ID=${id}", "JD_PORT=${port}"]) {
-                docker.shell(isUnix, [script: 'docker port "' + docker.asEnv(isUnix, 'JD_ID') + '" "' + docker.asEnv(isUnix, 'JD_PORT') + '"', returnStdout: true]).trim()
+                docker.shell(isUnix, [script: docker.noEcho(isUnix) + 'docker port "' + docker.asEnv(isUnix, 'JD_ID') + '" "' + docker.asEnv(isUnix, 'JD_PORT') + '"', returnStdout: true]).trim()
             }
         }
     }
