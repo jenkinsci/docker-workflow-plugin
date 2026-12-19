@@ -117,6 +117,15 @@ public class WithContainerStep extends AbstractStepImpl {
     @Restricted(NoExternalUse.class)
     public static boolean WINDOWS_MOUNT_WORKSPACE_DRIVE = Boolean.getBoolean(WithContainerStep.class.getName() + ".WINDOWS_MOUNT_WORKSPACE_DRIVE");
 
+    /**
+     * {@code inside} normally starts the container with {@code -u} set to the agent's {@code uid:gid}. Set to {@code true}
+     * to start it as the image's own user instead, so its entrypoint can do setup that needs that user, and run each
+     * step as the agent's {@code uid:gid} through {@code docker exec --user}. Linux containers only.
+     */
+    @SuppressFBWarnings(value="MS_SHOULD_BE_FINAL", justification="mutable for scripts")
+    @Restricted(NoExternalUse.class)
+    public static boolean EXEC_AS_AGENT_USER = Boolean.getBoolean(WithContainerStep.class.getName() + ".EXEC_AS_AGENT_USER");
+
     static final String WINDOWS_KILL_SCRIPT = "kill-windows.ps1";
 
     /** Shells tried, in order, to run {@link #WINDOWS_KILL_SCRIPT}: Windows PowerShell, then PowerShell 7 (e.g. nanoserver). */
@@ -306,8 +315,10 @@ public class WithContainerStep extends AbstractStepImpl {
                     args = args.isEmpty() ? "--userns=keep-id" : "--userns=keep-id " + args;
                 }
             }
-            // The container runs as the image's own user, so its entrypoint can do setup that needs it; steps get --user on exec.
-            container = dockerClient.run(env, step.image, args, ws, volumes, volumesFromContainers, envReduced, "", /* expected to hang until killed */ command);
+            // Opt-in: the container runs as the image's own user, so its entrypoint can do setup that needs it,
+            // and the steps run as the agent user through docker exec --user instead.
+            String execUser = EXEC_AS_AGENT_USER && launcher.isUnix() ? whoAmI : null;
+            container = dockerClient.run(env, step.image, args, ws, volumes, volumesFromContainers, envReduced, execUser != null ? "" : whoAmI, /* expected to hang until killed */ command);
             List<String> ps;
             try {
                 ps = dockerClient.listProcess(env, container);
@@ -331,7 +342,7 @@ public class WithContainerStep extends AbstractStepImpl {
 
             ImageAction.add(step.image, run);
             getContext().newBodyInvoker().
-                    withContext(BodyInvoker.mergeLauncherDecorators(getContext().get(LauncherDecorator.class), new Decorator(container, envHost, ws, toolName, dockerVersion, dockerClient.isPodman(env), dockerClientEnv(env), whoAmI))).
+                    withContext(BodyInvoker.mergeLauncherDecorators(getContext().get(LauncherDecorator.class), new Decorator(container, envHost, ws, toolName, dockerVersion, dockerClient.isPodman(env), dockerClientEnv(env), execUser))).
                     withCallback(new Callback(container, toolName)).
                     start();
             return false;
