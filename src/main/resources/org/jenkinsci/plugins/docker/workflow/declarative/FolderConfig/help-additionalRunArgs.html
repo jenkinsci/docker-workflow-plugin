@@ -1,0 +1,7 @@
+<p>
+    Extra arguments added to every <code>docker run</code> this plugin issues for
+    <code>docker.image(...).inside</code> in scripted Pipeline and for
+    <code>agent { docker ... }</code> or <code>agent { dockerfile ... }</code> in Declarative,
+    e.g. <code>-v /etc/pki:/etc/pki:ro</code>. They come before the arguments a Pipeline passes itself.
+    Leave empty to delegate to parent or system config.
+</p>

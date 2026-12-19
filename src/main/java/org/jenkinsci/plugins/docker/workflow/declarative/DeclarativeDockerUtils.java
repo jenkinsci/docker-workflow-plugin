@@ -24,6 +24,8 @@
 
 package org.jenkinsci.plugins.docker.workflow.declarative;
 
+import edu.umd.cs.findbugs.annotations.CheckForNull;
+import edu.umd.cs.findbugs.annotations.NonNull;
 import edu.umd.cs.findbugs.annotations.Nullable;
 import hudson.model.Run;
 
@@ -34,6 +36,8 @@ import org.jenkinsci.plugins.workflow.cps.CpsFlowExecution;
 import org.jenkinsci.plugins.workflow.cps.CpsScript;
 import org.jenkinsci.plugins.workflow.cps.CpsThread;
 import org.jenkinsci.plugins.workflow.flow.FlowExecutionOwner;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 
 import java.io.IOException;
 import java.io.Serializable;
@@ -83,6 +87,34 @@ public class DeclarativeDockerUtils {
             }
         }
         return null;
+    }
+
+    @Whitelisted
+    public static String getAdditionalRunArgs() {
+        return getAdditionalRunArgs(null);
+    }
+
+    @Whitelisted
+    public static String getAdditionalRunArgs(@Nullable String override) {
+        if (override != null && !override.isBlank()) {
+            return override;
+        } else {
+            return additionalRunArgsFor(currentRun());
+        }
+    }
+
+    /**
+     * The extra {@code docker run} arguments configured for this build's folders or globally, or an empty string.
+     */
+    @Restricted(NoExternalUse.class)
+    public static @NonNull String additionalRunArgsFor(@CheckForNull Run<?,?> r) {
+        for (DockerPropertiesProvider provider : DockerPropertiesProvider.all()) {
+            String additionalRunArgs = provider.getAdditionalRunArgs(r);
+            if (additionalRunArgs != null && !additionalRunArgs.isBlank()) {
+                return additionalRunArgs.trim();
+            }
+        }
+        return "";
     }
 
     @Whitelisted
