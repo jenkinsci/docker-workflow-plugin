@@ -218,6 +218,7 @@ class Docker implements Serializable {
         }
 
         public void tag(String tagName = parsedId.tag, boolean force = true, String imageName = parsedId.userAndRepo) {
+            check(imageName + ':' + tagName)
             docker.node {
                 def taggedImageName = toQualifiedImageName(imageName + ':' + tagName)
                 def isUnix = docker.script.isUnix()

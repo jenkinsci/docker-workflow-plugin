@@ -24,6 +24,7 @@
 package org.jenkinsci.plugins.docker.workflow;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.core.AnyOf.anyOf;
 import static org.hamcrest.core.IsNot.not;
 import static org.hamcrest.core.StringContains.containsString;
 import static org.hamcrest.core.StringRegularExpression.matchesRegex;
@@ -461,6 +462,23 @@ class DockerDSLTest {
                              sh 'docker inspect my.registry.com/busybox:test'
                         }""", true));
             WorkflowRun b = j.assertBuildStatusSuccess(p.scheduleBuild2(0));
+        });
+    }
+
+    @Test
+    @Issue("JENKINS-53866")
+    void tagImageNameInjection() throws Throwable {
+        story.then(j -> {
+            WorkflowJob p = j.jenkins.createProject(WorkflowJob.class, "prj");
+                p.setDefinition(new CpsFlowDefinition(
+                    """
+                        node {
+                             docker.image('busybox').tag('test', false, "other/busybox\\necho haxored")
+                        }""", true));
+            WorkflowRun b = j.assertBuildStatus(Result.FAILURE, p.scheduleBuild2(0));
+            String log = JenkinsRule.getLog(b);
+            assertThat(log, not(matchesRegex("^haxored")));
+            assertThat(log, anyOf(containsString("Name must follow the pattern"), containsString("Bad imageName format")));
         });
     }
 
