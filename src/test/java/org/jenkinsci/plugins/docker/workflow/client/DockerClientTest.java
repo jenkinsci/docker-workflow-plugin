@@ -23,6 +23,7 @@
  */
 package org.jenkinsci.plugins.docker.workflow.client;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -113,6 +114,22 @@ class DockerClientTest {
     @Test
     void test_invalid_version() {
         assertNull(DockerClient.parseVersionNumber("xxx"));
+    }
+
+    @Test
+    void test_unix_command() {
+        assertArrayEquals(new String[] {"cat"}, DockerClient.getUnixCommand(new EnvVars(), "cat"));
+        assertArrayEquals(new String[] {"cat"}, DockerClient.getUnixCommand(new EnvVars("DEFAULT_DOCKER_COMMAND", "  "), "cat"));
+        assertArrayEquals(new String[] {"sleep", "infinity"},
+            DockerClient.getUnixCommand(new EnvVars("DEFAULT_DOCKER_COMMAND", " sleep  infinity "), "cat"));
+    }
+
+    @Test
+    void test_process_name() {
+        assertEquals("cat", DockerClient.processName("cat"));
+        assertEquals("sleep", DockerClient.processName("/bin/sleep"));
+        assertEquals("cmd.exe", DockerClient.processName("cmd.exe"));
+        assertEquals("a-very-long-com", DockerClient.processName("/usr/local/bin/a-very-long-command"));
     }
 
     @Test

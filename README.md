@@ -71,6 +71,7 @@ The full guide, including what `inside` expects from an image, Windows container
 - Jenkins 2.541.3 or newer.
 - A Docker CLI on the agent that runs the steps, talking to a Docker daemon (local or remote via `DOCKER_HOST` / `withServer`). Podman with its Docker-compatible CLI is detected too.
 - `inside` and the Declarative `docker` agent work on Linux agents and on Windows agents with Windows containers.
+- On Linux, `inside` keeps the container running with `cat`. For an image without `cat`, set the `DEFAULT_DOCKER_COMMAND` environment variable on the agent to another command that waits forever, e.g. `sleep infinity`.
 
 ## System properties
 
