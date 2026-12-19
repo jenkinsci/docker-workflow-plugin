@@ -127,6 +127,32 @@ class WithContainerStepTest {
         });
     }
 
+    @Test
+    void execAsAgentUser() throws Throwable {
+        story.then(j -> {
+            DockerTestUtil.assumeDocker();
+            DockerTestUtil.assumeNotWindows();
+            WithContainerStep.EXEC_AS_AGENT_USER = true;
+            try {
+                WorkflowJob p = j.jenkins.createProject(WorkflowJob.class, "prj");
+                p.setDefinition(new CpsFlowDefinition(
+                    """
+                        node {
+                          def agentUid = sh(script: 'id -u', returnStdout: true).trim()
+                          docker.image('ubuntu:noble').inside {
+                            def stepUid = sh(script: 'id -u', returnStdout: true).trim()
+                            def mainUid = sh(script: 'stat -c %u /proc/1', returnStdout: true).trim()
+                            echo "step uid matches agent: ${stepUid == agentUid}, container started as uid ${mainUid}"
+                          }
+                        }""", true));
+                WorkflowRun b = j.assertBuildStatusSuccess(p.scheduleBuild2(0));
+                j.assertLogContains("step uid matches agent: true, container started as uid 0", b);
+            } finally {
+                WithContainerStep.EXEC_AS_AGENT_USER = false;
+            }
+        });
+    }
+
     @Issue("JENKINS-54389")
     @Test
     void slowEntrypoint() throws Throwable {

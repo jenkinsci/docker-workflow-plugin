@@ -107,6 +107,15 @@ public class WithContainerStep extends AbstractStepImpl {
     @Restricted(NoExternalUse.class)
     public static boolean DISABLE_VOLUMES_FROM = Boolean.getBoolean(WithContainerStep.class.getName() + ".DISABLE_VOLUMES_FROM");
 
+    /**
+     * {@code inside} normally starts the container with {@code -u} set to the agent's {@code uid:gid}. Set to {@code true}
+     * to start it as the image's own user instead, so its entrypoint can do setup that needs that user, and run each
+     * step as the agent's {@code uid:gid} through {@code docker exec --user}. Linux containers only.
+     */
+    @SuppressFBWarnings(value="MS_SHOULD_BE_FINAL", justification="mutable for scripts")
+    @Restricted(NoExternalUse.class)
+    public static boolean EXEC_AS_AGENT_USER = Boolean.getBoolean(WithContainerStep.class.getName() + ".EXEC_AS_AGENT_USER");
+
     static final String WINDOWS_KILL_SCRIPT = "kill-windows.ps1";
 
     /** Shells tried, in order, to run {@link #WINDOWS_KILL_SCRIPT}: Windows PowerShell, then PowerShell 7 (e.g. nanoserver). */
@@ -272,7 +281,11 @@ public class WithContainerStep extends AbstractStepImpl {
             String[] command = launcher.isUnix() ? DockerClient.getUnixCommand(envHost, "cat") : new String[] {"cmd.exe"};
             // docker top lists process names, not full command lines
             String expectedProcess = DockerClient.processName(command[0]);
-            container = dockerClient.run(env, step.image, step.args, ws, volumes, volumesFromContainers, envReduced, dockerClient.whoAmI(), /* expected to hang until killed */ command);
+            String userId = dockerClient.whoAmI();
+            // Opt-in: the container runs as the image's own user, so its entrypoint can do setup that needs it,
+            // and the steps run as the agent user through docker exec --user instead.
+            String execUser = EXEC_AS_AGENT_USER && launcher.isUnix() ? userId : null;
+            container = dockerClient.run(env, step.image, step.args, ws, volumes, volumesFromContainers, envReduced, execUser != null ? "" : userId, /* expected to hang until killed */ command);
             List<String> ps;
             try {
                 ps = dockerClient.listProcess(env, container);
@@ -296,7 +309,7 @@ public class WithContainerStep extends AbstractStepImpl {
 
             ImageAction.add(step.image, run);
             getContext().newBodyInvoker().
-                    withContext(BodyInvoker.mergeLauncherDecorators(getContext().get(LauncherDecorator.class), new Decorator(container, envHost, ws, toolName, dockerVersion, dockerClient.isPodman(), dockerClientEnv(env)))).
+                    withContext(BodyInvoker.mergeLauncherDecorators(getContext().get(LauncherDecorator.class), new Decorator(container, envHost, ws, toolName, dockerVersion, dockerClient.isPodman(), dockerClientEnv(env), execUser))).
                     withCallback(new Callback(container, toolName)).
                     start();
             return false;
@@ -360,13 +373,20 @@ public class WithContainerStep extends AbstractStepImpl {
         private final boolean hasWorkdir;
         /** Null when loading an old serialized Decorator. */
         private final @CheckForNull String[] dockerEnv;
+        /** The {@code uid:gid} steps are run as through {@code docker exec --user}; null or empty to leave it to the container. */
+        private final @CheckForNull String user;
 
         Decorator(String container, EnvVars envHost, String ws, @CheckForNull String toolName, VersionNumber dockerVersion, boolean podman) {
             this(container, envHost, ws, toolName, dockerVersion, podman, new EnvVars());
         }
 
         Decorator(String container, EnvVars envHost, String ws, @CheckForNull String toolName, VersionNumber dockerVersion, boolean podman, EnvVars dockerEnv) {
+            this(container, envHost, ws, toolName, dockerVersion, podman, dockerEnv, null);
+        }
+
+        Decorator(String container, EnvVars envHost, String ws, @CheckForNull String toolName, VersionNumber dockerVersion, boolean podman, EnvVars dockerEnv, @CheckForNull String user) {
             this.container = container;
+            this.user = user;
             this.envHost = Util.mapToEnv(envHost);
             this.dockerEnv = Util.mapToEnv(dockerEnv);
             this.ws = ws;
@@ -392,6 +412,12 @@ public class WithContainerStep extends AbstractStepImpl {
                     }
                     List<String> prefix = new ArrayList<>(Arrays.asList(executable, "exec"));
                     List<Boolean> masksPrefixList = new ArrayList<>(Arrays.asList(false, false));
+                    if (user != null && !user.isEmpty()) {
+                        prefix.add("--user");
+                        masksPrefixList.add(false);
+                        prefix.add(user);
+                        masksPrefixList.add(false);
+                    }
                     // Without --workdir a Windows command is run as `cmd /c cd /d "dir" && ...`.
                     List<String> windowsCd = null;
                     if (ws != null) {
