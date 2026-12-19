@@ -43,6 +43,7 @@ import java.io.StringReader;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -86,7 +87,8 @@ public class DockerClient {
     @Restricted(NoExternalUse.class)
     public static boolean SKIP_RM_ON_STOP = Boolean.getBoolean(DockerClient.class.getName() + ".SKIP_RM_ON_STOP");
 
-    // e.g. 2015-04-09T13:40:21.981801679Z
+    /** @deprecated no longer used, creation dates are parsed as full RFC 3339 timestamps */
+    @Deprecated
     public static final String DOCKER_DATE_TIME_FORMAT = "yyyy-MM-dd'T'HH:mm:ss";
     
     private final Launcher launcher;
@@ -277,7 +279,11 @@ public class DockerClient {
             return null;
         }
         String s = createdString.substring(1, createdString.length() - 1); // remove enclosing quotes
-        return Date.from(OffsetDateTime.parse(s).toInstant());
+        try {
+            return Date.from(OffsetDateTime.parse(s).toInstant());
+        } catch (DateTimeParseException e) {
+            throw new IOException(String.format("Error parsing created date '%s' for object '%s'.", s, objectId), e);
+        }
     }
 
     /**

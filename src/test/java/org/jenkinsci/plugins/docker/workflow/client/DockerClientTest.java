@@ -44,6 +44,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import org.jenkinsci.plugins.docker.commons.fingerprint.ContainerRecord;
 import org.jenkinsci.plugins.docker.workflow.DockerTestUtil;
 import org.junit.jupiter.api.BeforeEach;
@@ -73,15 +74,20 @@ class DockerClientTest {
         // Original image tag: docker:20.10.9-dind
         String image = "docker.io/library/docker@sha256:d842418d21545fde57c2512681d9bdc4ce0e54f2e0305a293ee20a9b6166932b";
         EnvVars launchEnv = DockerTestUtil.newDockerLaunchEnv();
+        long before = System.currentTimeMillis();
         String containerId =
                 dockerClient.run(launchEnv, image, null, null, Collections.emptyMap(), Collections.emptyList(), new EnvVars(),
                         dockerClient.whoAmI(), "cat");
+        long after = System.currentTimeMillis();
         assertEquals(64, containerId.length());
         ContainerRecord containerRecord = dockerClient.getContainerRecord(launchEnv, containerId);
         assertEquals(dockerClient.inspect(launchEnv, image, ".Id"), containerRecord.getImageId());
         assertFalse(containerRecord.getContainerName().isEmpty());
         assertFalse(containerRecord.getHost().isEmpty());
-        assertTrue(containerRecord.getCreated() > 1000000000000L);
+        // allow some clock skew between this machine and the daemon, but not a time zone offset
+        long skew = TimeUnit.MINUTES.toMillis(5);
+        assertTrue(containerRecord.getCreated() >= before - skew, "created " + containerRecord.getCreated() + " before " + before);
+        assertTrue(containerRecord.getCreated() <= after + skew, "created " + containerRecord.getCreated() + " after " + after);
 
         // Check that an anonymous volume was created mounted at /var/lib/docker
         assertEquals(Collections.singletonList("/var/lib/docker"), dockerClient.getVolumes(launchEnv, containerId));
