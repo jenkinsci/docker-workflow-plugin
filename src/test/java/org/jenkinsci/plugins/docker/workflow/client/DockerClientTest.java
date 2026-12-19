@@ -202,6 +202,26 @@ class DockerClientTest {
     }
 
     @Test
+    void test_rmi() throws Exception {
+        List<String> launched = new ArrayList<>();
+        Launcher launcher = new Launcher.DummyLauncher(StreamTaskListener.fromStderr()) {
+            @Override public Proc launch(ProcStarter starter) throws IOException {
+                launched.addAll(starter.cmds());
+                return new Proc() {
+                    @Override public boolean isAlive() { return false; }
+                    @Override public void kill() {}
+                    @Override public int join() { return 0; }
+                    @Override public InputStream getStdout() { return null; }
+                    @Override public InputStream getStderr() { return null; }
+                    @Override public OutputStream getStdin() { return null; }
+                };
+            }
+        };
+        new DockerClient(launcher, null, null).rmi(new EnvVars(), "my/image:1.0");
+        assertEquals(Arrays.asList("rmi", "-f", "my/image:1.0"), launched.subList(launched.size() - 3, launched.size()));
+    }
+
+    @Test
     void test_run_user_args_last() throws Exception {
         List<String> launched = new ArrayList<>();
         Launcher launcher = new Launcher.DummyLauncher(StreamTaskListener.fromStderr()) {
