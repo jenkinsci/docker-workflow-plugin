@@ -707,6 +707,23 @@ class DockerDSLTest {
     }
 
     @Test
+    void quietPull() throws Throwable {
+        story.then(j -> {
+                assumeDocker();
+            WorkflowJob p = j.jenkins.createProject(WorkflowJob.class, "prj");
+                p.setDefinition(new CpsFlowDefinition(
+                    """
+                        node {
+                          docker.image('busybox').pull(true)
+                          docker.image('busybox').pull()
+                        }""", true));
+            WorkflowRun b = j.assertBuildStatusSuccess(p.scheduleBuild2(0));
+            j.assertLogContains("docker pull -q busybox", b);
+            j.assertLogContains("docker pull busybox", b);
+        });
+    }
+
+    @Test
     void remove() throws Throwable {
         story.then(j -> {
                 assumeDocker();
