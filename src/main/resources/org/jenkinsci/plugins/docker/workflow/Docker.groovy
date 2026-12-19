@@ -167,12 +167,12 @@ class Docker implements Serializable {
             }
         }
 
-        public void pull() {
+        public void pull(boolean quiet = false) {
             docker.node {
                 def toPull = imageName()
                 def isUnix = docker.script.isUnix()
                 docker.script.withEnv(["JD_TO_PULL=${toPull}"]) {
-                    docker.shell(isUnix, 'docker pull -q "' + docker.asEnv(isUnix, 'JD_TO_PULL') + '"')
+                    docker.shell(isUnix, 'docker pull ' + (quiet ? '-q ' : '') + '"' + docker.asEnv(isUnix, 'JD_TO_PULL') + '"')
                 }
             }
         }
