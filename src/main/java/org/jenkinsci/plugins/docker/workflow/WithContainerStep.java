@@ -272,16 +272,17 @@ public class WithContainerStep extends AbstractStepImpl {
             String[] command = launcher.isUnix() ? DockerClient.getUnixCommand(envHost, "cat") : new String[] {"cmd.exe"};
             // docker top lists process names, not full command lines
             String expectedProcess = DockerClient.processName(command[0]);
-            String whoAmI  = dockerClient.whoAmI();
-            if (dockerClient.isRootless()) {
-                listener.getLogger().println("Running in rootless mode.");
+            String whoAmI = dockerClient.whoAmI();
+            String args = step.args;
+            if (dockerClient.isRootless(env)) {
+                // Root in a rootless container is the agent user on the host, so don't map to the agent's uid:gid.
+                listener.getLogger().println("Docker daemon runs rootless, so not passing -u " + whoAmI);
                 whoAmI = "";
-                if (dockerClient.getEngine().equals("podman")) {
-                    listener.getLogger().println("Podman detected.");
-                    step.args = step.args == null ? "--userns=keep-id" : "--userns=keep-id " + step.args;
+                if (dockerClient.isPodmanExecutable(env) && (args == null || !args.contains("--userns"))) {
+                    args = args == null ? "--userns=keep-id" : "--userns=keep-id " + args;
                 }
             }
-            container = dockerClient.run(env, step.image, step.args, ws, volumes, volumesFromContainers, envReduced, whoAmI, /* expected to hang until killed */ command);
+            container = dockerClient.run(env, step.image, args, ws, volumes, volumesFromContainers, envReduced, whoAmI, /* expected to hang until killed */ command);
             List<String> ps;
             try {
                 ps = dockerClient.listProcess(env, container);
