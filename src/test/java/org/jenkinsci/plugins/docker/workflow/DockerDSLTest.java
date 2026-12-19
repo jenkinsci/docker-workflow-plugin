@@ -458,6 +458,30 @@ class DockerDSLTest {
         });
     }
 
+    @Issue("JENKINS-44234")
+    @Test
+    void tagAfterRegistryPull() throws Throwable {
+        story.then(j -> {
+                assumeDocker();
+            WorkflowJob p = j.jenkins.createProject(WorkflowJob.class, "prj");
+                p.setDefinition(new CpsFlowDefinition(
+                    """
+                        node {
+                          // what a pull inside withRegistry leaves behind: only the registry-qualified name
+                          sh 'docker pull busybox && docker tag busybox docker.example.com/jenkins-44234:1 && (docker rmi jenkins-44234:1 || true)'
+                          try {
+                            docker.withRegistry('https://docker.example.com/') {
+                              docker.image('jenkins-44234:1').tag('2')
+                            }
+                            sh 'docker image inspect -f . docker.example.com/jenkins-44234:2'
+                          } finally {
+                            sh 'docker rmi docker.example.com/jenkins-44234:1 docker.example.com/jenkins-44234:2 || true'
+                          }
+                        }""", true));
+            j.assertBuildStatusSuccess(p.scheduleBuild2(0));
+        });
+    }
+
     @Test
     @Issue("SECURITY-1878")
     void tagInjection() throws Throwable {
