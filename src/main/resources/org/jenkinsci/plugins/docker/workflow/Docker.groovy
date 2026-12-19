@@ -295,6 +295,14 @@ class Docker implements Serializable {
             }
         }
 
+        public String exec(String command) {
+            docker.script.withEnv(["JD_ID=${id}", "JD_COMMAND=${command}"]) {
+                // The command runs through the container's own shell, so it is never parsed by the agent's shell.
+                def shell = isUnix ? 'sh -c' : 'cmd /c'
+                docker.shell(isUnix, [script: docker.noEcho(isUnix) + 'docker exec "' + docker.asEnv(isUnix, 'JD_ID') + '" ' + shell + ' "' + docker.asEnv(isUnix, 'JD_COMMAND') + '"', returnStdout: true]).trim()
+            }
+        }
+
         public String inspect(String format = '') {
             docker.script.withEnv(["JD_ID=${id}", "JD_FORMAT=${format}"]) {
                 def formatArg = format != '' ? ' --format "' + docker.asEnv(isUnix, 'JD_FORMAT') + '"' : ''
