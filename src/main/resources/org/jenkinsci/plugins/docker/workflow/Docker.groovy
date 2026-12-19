@@ -272,11 +272,10 @@ class Docker implements Serializable {
             }
         }
 
-        public String inspect(String format = "") {
-            if (format != "") {
-                docker.script.sh(script: "docker inspect ${id} --format ${format}", returnStdout: true).trim()
-            } else {
-                docker.script.sh(script: "docker inspect ${id}", returnStdout: true).trim()
+        public String inspect(String format = '') {
+            docker.script.withEnv(["JD_ID=${id}", "JD_FORMAT=${format}"]) {
+                def formatArg = format != '' ? ' --format "' + docker.asEnv(isUnix, 'JD_FORMAT') + '"' : ''
+                docker.shell(isUnix, [script: docker.noEcho(isUnix) + 'docker inspect' + formatArg + ' "' + docker.asEnv(isUnix, 'JD_ID') + '"', returnStdout: true]).trim()
             }
         }
     }

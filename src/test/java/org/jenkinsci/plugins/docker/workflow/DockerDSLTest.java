@@ -552,6 +552,25 @@ class DockerDSLTest {
         });
     }
 
+    @Test
+    void containerInspect() throws Throwable {
+        story.then(j -> {
+                assumeDocker();
+            WorkflowJob p = j.jenkins.createProject(WorkflowJob.class, "prj");
+                p.setDefinition(new CpsFlowDefinition(
+                    """
+                        node {
+                          docker.image('busybox').withRun('', 'sleep 60') { c ->
+                            echo "status: ${c.inspect('{{.State.Status}} {{.Config.Image}}')}"
+                            echo "id matches: ${c.inspect().contains(c.id)}"
+                          }
+                        }""", true));
+            WorkflowRun b = j.assertBuildStatusSuccess(p.scheduleBuild2(0));
+            j.assertLogContains("status: running busybox", b);
+            j.assertLogContains("id matches: true", b);
+        });
+    }
+
     @Issue("https://github.com/jenkinsci/docker-workflow-plugin/issues/494")
     @Test
     void runWithRegistry() throws Throwable {

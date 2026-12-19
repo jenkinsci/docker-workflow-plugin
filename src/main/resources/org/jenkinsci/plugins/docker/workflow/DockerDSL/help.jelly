@@ -139,5 +139,12 @@
                 Runs <code>docker port</code> on the container to reveal how the port <code>port</code> is mapped on the host.
             </p>
         </dd>
+        <dt><code>Container.inspect([format])</code></dt>
+        <dd>
+            <p>
+                Runs <code>docker inspect</code> on the container and returns its output.
+                An optional Go template <code>format</code> may be given, such as <code>'{{.State.Status}}'</code>.
+            </p>
+        </dd>
     </dl>
 </j:jelly>
