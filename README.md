@@ -84,6 +84,7 @@ These can be set on the controller with `-D<name>=<value>`.
 | `org.jenkinsci.plugins.docker.workflow.WithContainerStep.DISABLE_VOLUMES_FROM` | `false` | When the agent itself runs in a container, mount only the workspace into `inside` containers instead of using `--volumes-from`. |
 | `org.jenkinsci.plugins.docker.workflow.WithContainerStep.WINDOWS_KILL_PROCESSES` | `true` | Stop the processes of an interrupted step in Windows containers. |
 | `org.jenkinsci.plugins.docker.workflow.WithContainerStep.WINDOWS_KILL_TIMEOUT` | `10` | Seconds to wait for each `docker` command used to stop those processes. |
+| `org.jenkinsci.plugins.docker.workflow.WithContainerStep.WINDOWS_MOUNT_WORKSPACE_DRIVE` | `false` | On Windows, when the workspace isn't on `C:`, mount its whole drive into `inside` containers, since Docker can't mount the directory alone. This exposes the rest of that drive to the container. |
 
 ## Reporting issues
 
