@@ -306,7 +306,7 @@ public class DockerClient {
      * Its version numbers are podman's own, so they say nothing about Docker features.
      */
     public boolean isPodman() throws IOException, InterruptedException {
-        LaunchResult result = launch(new EnvVars(), true, "-v");
+        LaunchResult result = launch(new EnvVars(), true, "--version");
         return result.getStatus() == 0 && result.getOut().trim().startsWith("podman ");
     }
 
