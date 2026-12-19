@@ -238,15 +238,15 @@ public class DockerClient {
     }
 
     /**
-     * Remove a image.
+     * Remove an image.
      *
      * @param launchEnv Docker client launch environment.
-     * @param imageName The image name.
+     * @param imageId The image id or name.
      */
-    public void rmi(@Nonnull EnvVars launchEnv, @Nonnull String imageId) throws IOException, InterruptedException {
+    public void rmi(@NonNull EnvVars launchEnv, @NonNull String imageId) throws IOException, InterruptedException {
         LaunchResult result = launch(launchEnv, false, "rmi", "-f", imageId);
         if (result.getStatus() != 0) {
-            throw new IOException(String.format("Failed to rmi image '%s'.", imageId));
+            throw new IOException(String.format("Failed to rmi image '%s'. Error: %s", imageId, result.getErr()));
         }
     }
 

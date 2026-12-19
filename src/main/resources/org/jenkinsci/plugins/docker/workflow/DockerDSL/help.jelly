@@ -107,6 +107,14 @@
                 Inside <code>withRegistry</code> both <code>imageName()</code> and the plain <code>id</code> are checked.
             </p>
         </dd>
+        <dt><code>Image.remove([force])</code></dt>
+        <dd>
+            <p>
+                Runs <code>docker rmi</code> to delete the image from the Docker server, e.g. to keep agents from filling up with images built on every run.
+                Inside <code>withRegistry</code> it removes <code>imageName()</code>, or the plain <code>id</code> if only that exists locally.
+                Pass <code>true</code> to add <code>-f</code>, which is needed when stopped containers still use the image.
+            </p>
+        </dd>
         <dt><code>Image.imageName()</code></dt>
         <dd>
             <p>

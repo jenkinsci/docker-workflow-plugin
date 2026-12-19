@@ -189,6 +189,21 @@ class Docker implements Serializable {
             }
         }
 
+        public void remove(boolean force = false) {
+            docker.node {
+                def toRemove = imageName()
+                def isUnix = docker.script.isUnix()
+                docker.script.withEnv(["JD_ID=${id}", "JD_TO_REMOVE=${toRemove}"]) {
+                    def name = 'JD_TO_REMOVE'
+                    if (toRemove != id && docker.shell(isUnix, [script: 'docker image inspect -f . "' + docker.asEnv(isUnix, 'JD_TO_REMOVE') + '"', returnStatus: true]) != 0) {
+                        // Locally built, so only known without the registry prefix, as in exists().
+                        name = 'JD_ID'
+                    }
+                    docker.shell(isUnix, 'docker rmi' + (force ? ' -f' : '') + ' "' + docker.asEnv(isUnix, name) + '"')
+                }
+            }
+        }
+
         public Container run(String args = '', String command = "") {
             docker.node {
                 def isUnix = docker.script.isUnix()

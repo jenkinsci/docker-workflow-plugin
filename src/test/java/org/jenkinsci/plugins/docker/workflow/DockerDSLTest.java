@@ -614,4 +614,28 @@ class DockerDSLTest {
             j.assertLogContains("missing image exists: false", b);
         });
     }
+
+    @Test
+    void remove() throws Throwable {
+        story.then(j -> {
+                assumeDocker();
+            WorkflowJob p = j.jenkins.createProject(WorkflowJob.class, "prj");
+                p.setDefinition(new CpsFlowDefinition(
+                    """
+                        node {
+                          sh 'docker pull busybox && docker tag busybox jenkins-142-remove && docker tag busybox jenkins-142-local'
+                          docker.image('jenkins-142-remove').remove()
+                          echo "removed exists: ${docker.image('jenkins-142-remove').exists()}"
+                          docker.withRegistry('https://docker.example.com/') {
+                            docker.image('jenkins-142-local').remove()
+                          }
+                          echo "local exists: ${docker.image('jenkins-142-local').exists()}"
+                          echo "busybox exists: ${docker.image('busybox').exists()}"
+                        }""", true));
+            WorkflowRun b = j.assertBuildStatusSuccess(p.scheduleBuild2(0));
+            j.assertLogContains("removed exists: false", b);
+            j.assertLogContains("local exists: false", b);
+            j.assertLogContains("busybox exists: true", b);
+        });
+    }
 }
