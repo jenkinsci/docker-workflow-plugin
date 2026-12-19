@@ -44,8 +44,14 @@ public abstract class DockerPropertiesProvider implements ExtensionPoint {
     @CheckForNull
     public abstract String getLabel(@Nullable Run run);
 
+    /**
+     * Extra {@code docker run} arguments for containers started by {@code docker.inside} and Declarative docker agents.
+     * Returns {@code null} unless overridden, so existing implementations keep working.
+     */
     @CheckForNull
-    public abstract String getAdditionalRunArgs(@Nullable Run run);
+    public String getAdditionalRunArgs(@Nullable Run run) {
+        return null;
+    }
 
     public static ExtensionList<DockerPropertiesProvider> all() {
         return ExtensionList.lookup(DockerPropertiesProvider.class);
