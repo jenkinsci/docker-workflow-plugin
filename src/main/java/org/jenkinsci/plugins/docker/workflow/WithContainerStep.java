@@ -274,7 +274,7 @@ public class WithContainerStep extends AbstractStepImpl {
             // docker top lists process names, not full command lines
             String expectedProcess = DockerClient.processName(command[0]);
             String whoAmI = dockerClient.whoAmI();
-            String args = (DeclarativeDockerUtils.getAdditionalRunArgs() + " " + Util.fixNull(step.args)).trim();
+            String args = (DeclarativeDockerUtils.additionalRunArgsFor(run) + " " + Util.fixNull(step.args)).trim();
             if (dockerClient.isRootless(env)) {
                 // Root in a rootless container is the agent user on the host, so don't map to the agent's uid:gid.
                 listener.getLogger().println("Docker daemon runs rootless, so not passing -u " + whoAmI);

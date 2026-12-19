@@ -62,6 +62,18 @@ public class FolderConfig extends AbstractFolderProperty<AbstractFolder<?>> {
      * @param url The registry URL
      * @param creds the registry credentials ID
      */
+    public FolderConfig(String dockerLabel, String url, String creds) {
+        this(dockerLabel, null, url, creds);
+    }
+
+    /**
+     * For testing
+     *
+     * @param dockerLabel the docker label to use
+     * @param additionalRunArgs extra {@code docker run} arguments
+     * @param url The registry URL
+     * @param creds the registry credentials ID
+     */
     public FolderConfig(String dockerLabel, String additionalRunArgs, String url, String creds) {
         this.dockerLabel = dockerLabel;
         this.additionalRunArgs = additionalRunArgs;
@@ -152,7 +164,7 @@ public class FolderConfig extends AbstractFolderProperty<AbstractFolder<?>> {
                         FolderConfig config = (FolderConfig) folder.getProperties().get(FolderConfig.class);
                         if (config != null) {
                             String additionalRunArgs = config.getAdditionalRunArgs();
-                            if (!StringUtils.isBlank(additionalRunArgs)) {
+                            if (additionalRunArgs != null && !additionalRunArgs.isBlank()) {
                                 return additionalRunArgs;
                             }
                         }
