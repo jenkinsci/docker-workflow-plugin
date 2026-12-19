@@ -107,6 +107,15 @@ public class WithContainerStep extends AbstractStepImpl {
     @Restricted(NoExternalUse.class)
     public static boolean DISABLE_VOLUMES_FROM = Boolean.getBoolean(WithContainerStep.class.getName() + ".DISABLE_VOLUMES_FROM");
 
+    /**
+     * Docker on Windows can't bind mount a directory on a drive other than {@code C:}, so a workspace on {@code D:} can't
+     * be mounted on its own (JENKINS-74912). Set to {@code true} to mount the workspace's whole drive instead. Off by
+     * default, since that exposes everything else on the drive to the container.
+     */
+    @SuppressFBWarnings(value="MS_SHOULD_BE_FINAL", justification="mutable for scripts")
+    @Restricted(NoExternalUse.class)
+    public static boolean WINDOWS_MOUNT_WORKSPACE_DRIVE = Boolean.getBoolean(WithContainerStep.class.getName() + ".WINDOWS_MOUNT_WORKSPACE_DRIVE");
+
     static final String WINDOWS_KILL_SCRIPT = "kill-windows.ps1";
 
     /** Shells tried, in order, to run {@link #WINDOWS_KILL_SCRIPT}: Windows PowerShell, then PowerShell 7 (e.g. nanoserver). */
@@ -266,22 +275,19 @@ public class WithContainerStep extends AbstractStepImpl {
                     listener.getLogger().println(node.getDisplayName() + " does not seem to be running inside a container");
                 }
 
-                if (launcher.isUnix()) {
+                char wsDrive = launcher.isUnix() || ws.length() < 2 || ws.charAt(1) != ':' ? 'C' : Character.toUpperCase(ws.charAt(0));
+                if (wsDrive != 'C' && WINDOWS_MOUNT_WORKSPACE_DRIVE) {
+                    listener.getLogger().println("Workspace is on drive " + wsDrive + ":, mounting the whole drive");
+                    // JENKINS-74912 Docker for Windows does not support mounting non-root non-C volumes.
+                    // Target mount must not end with '/'. Note tmp will be on the same drive.
+                    volumes.put(wsDrive + ":/", wsDrive + ":");
+                } else {
+                    if (wsDrive != 'C') {
+                        listener.getLogger().println("Workspace is on drive " + wsDrive + ":, which Docker may not be able to mount; set "
+                            + WithContainerStep.class.getName() + ".WINDOWS_MOUNT_WORKSPACE_DRIVE=true to mount the whole drive instead");
+                    }
                     volumes.put(ws, ws);
                     volumes.put(tmp, tmp);
-                } else {
-                    char wsDrive = Character.toUpperCase(ws.charAt(0));
-
-                    if (wsDrive != 'C') {
-                        listener.getLogger().println("Detected workspace on drive '" + wsDrive + "'. Mounting entire drive.");
-
-                        // JENKINS-74912 Docker for windows does not support mounting non-root non-C volumes
-                        // Target mount must not end with '/'. Note tmp will be on the same drive.
-                        volumes.put(wsDrive + ":/", wsDrive + ":");
-                    } else {
-                        volumes.put(ws, ws);
-                        volumes.put(tmp, tmp);
-                    }
                 }
             }
 
