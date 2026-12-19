@@ -30,6 +30,7 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import hudson.EnvVars;
 import hudson.FilePath;
 import hudson.Launcher;
+import hudson.Util;
 import hudson.model.Node;
 import hudson.util.ArgumentListBuilder;
 import hudson.util.VersionNumber;
@@ -94,8 +95,23 @@ public class DockerClient {
     private final @CheckForNull Node node;
     private final @CheckForNull String toolName;
 
-    public static String[] getUnixCommand(EnvVars env, String defaultCmd) {
-        return env.get("DEFAULT_DOCKER_COMMAND", defaultCmd).split(" ");
+    /**
+     * The command that keeps a Unix container alive while steps run in it: {@code defaultCmd} unless the agent sets
+     * {@code DEFAULT_DOCKER_COMMAND}, e.g. to {@code sleep infinity} for images that don't ship {@code cat}.
+     */
+    public static String[] getUnixCommand(@NonNull EnvVars env, @NonNull String defaultCmd) {
+        String cmd = Util.fixEmptyAndTrim(env.get("DEFAULT_DOCKER_COMMAND"));
+        return (cmd != null ? cmd : defaultCmd).split("\\s+");
+    }
+
+    /**
+     * The name {@link #listProcess} reports for a command: the base name of its executable, cut to 15 characters
+     * like {@code ps -o comm} does.
+     */
+    @Restricted(NoExternalUse.class)
+    public static String processName(@NonNull String executable) {
+        String name = executable.substring(executable.lastIndexOf('/') + 1);
+        return name.length() > 15 ? name.substring(0, 15) : name;
     }
 
     public DockerClient(@NonNull Launcher launcher, @CheckForNull Node node, @CheckForNull String toolName) {
