@@ -127,6 +127,27 @@ class WithContainerStepTest {
         });
     }
 
+    @Issue("JENKINS-54389")
+    @Test
+    void slowEntrypoint() throws Throwable {
+        story.then(j -> {
+                DockerTestUtil.assumeDocker();
+            WorkflowJob p = j.jenkins.createProject(WorkflowJob.class, "prj");
+                p.setDefinition(new CpsFlowDefinition(
+                    """
+                        node {
+                          writeFile file: 'entrypoint.sh', text: '#!/bin/sh\\nsleep 2\\nexec "$@"\\n'
+                          writeFile file: 'Dockerfile', text: 'FROM ubuntu:noble\\nCOPY entrypoint.sh /entrypoint.sh\\nRUN chmod +x /entrypoint.sh\\nENTRYPOINT ["/entrypoint.sh"]\\n'
+                          docker.build('slow-entrypoint').inside {
+                            sh 'echo ran inside'
+                          }
+                        }""", true));
+            WorkflowRun b = j.assertBuildStatusSuccess(p.scheduleBuild2(0));
+            j.assertLogContains("ran inside", b);
+            j.assertLogNotContains("didn't run the expected command", b);
+        });
+    }
+
     @Issue("JENKINS-37719")
     @Disabled //Not working locally for cert release
     @Test

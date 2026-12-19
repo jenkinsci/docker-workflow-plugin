@@ -83,6 +83,9 @@ public class WithContainerStep extends AbstractStepImpl {
     
     private static final Logger LOGGER = Logger.getLogger(WithContainerStep.class.getName());
 
+    /** How long to keep checking for the expected command when the container starts with something else, e.g. an ENTRYPOINT script. */
+    private static final int ENTRYPOINT_WAIT_SECONDS = 5;
+
     /**
      * Whether {@link Launcher#kill} stops the processes of an interrupted step in a Windows container, keeping the
      * container running (see {@code kill-windows.ps1}). Set to {@code false} to leave the processes running instead.
@@ -268,9 +271,14 @@ public class WithContainerStep extends AbstractStepImpl {
 
             String command = launcher.isUnix() ? "cat" : "cmd.exe";
             container = dockerClient.run(env, step.image, step.args, ws, volumes, volumesFromContainers, envReduced, dockerClient.whoAmI(), /* expected to hang until killed */ command);
-            final List<String> ps;
+            List<String> ps;
             try {
                 ps = dockerClient.listProcess(env, container);
+                // An ENTRYPOINT that does some setup before `exec "$@"` may not have reached the command yet (JENKINS-54389).
+                for (int i = 0; i < ENTRYPOINT_WAIT_SECONDS && !ps.contains(command); i++) {
+                    Thread.sleep(1000);
+                    ps = dockerClient.listProcess(env, container);
+                }
             } catch (IOException x) {
                 printLogs(dockerClient, container);
                 throw x;
