@@ -237,7 +237,8 @@ class Docker implements Serializable {
             docker.node {
                 def taggedImageName = toQualifiedImageName(imageName + ':' + tagName)
                 def isUnix = docker.script.isUnix()
-                def source = imageName()
+                // the imageName parameter hides the imageName() method here
+                def source = this.imageName()
                 docker.script.withEnv(["JD_ID=${id}"]) {
                     if (source != id && docker.shell(isUnix, [script: 'docker image inspect -f . "' + docker.asEnv(isUnix, 'JD_ID') + '"', returnStatus: true]) == 0) {
                         // Built locally without the registry prefix, as in inside().
