@@ -82,6 +82,7 @@ These can be set on the controller with `-D<name>=<value>`.
 | `org.jenkinsci.plugins.docker.workflow.client.DockerClient.CLIENT_TIMEOUT` | `180` | Seconds to wait for short Docker CLI calls such as `inspect`, `stop` and `rm`. |
 | `org.jenkinsci.plugins.docker.workflow.client.DockerClient.SKIP_RM_ON_STOP` | `false` | Leave containers in place after they're stopped instead of removing them. |
 | `org.jenkinsci.plugins.docker.workflow.WithContainerStep.DISABLE_VOLUMES_FROM` | `false` | When the agent itself runs in a container, mount only the workspace into `inside` containers instead of using `--volumes-from`. |
+| `org.jenkinsci.plugins.docker.workflow.WithContainerStep.EXEC_AS_AGENT_USER` | `false` | Start `inside` containers as the image's own user instead of with `-u`, and run each step as the agent user through `docker exec --user`. Useful when the entrypoint needs root to set things up. Linux containers only. |
 | `org.jenkinsci.plugins.docker.workflow.WithContainerStep.WINDOWS_KILL_PROCESSES` | `true` | Stop the processes of an interrupted step in Windows containers. |
 | `org.jenkinsci.plugins.docker.workflow.WithContainerStep.WINDOWS_KILL_TIMEOUT` | `10` | Seconds to wait for each `docker` command used to stop those processes. |
 

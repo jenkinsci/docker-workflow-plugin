@@ -107,6 +107,15 @@ public class WithContainerStep extends AbstractStepImpl {
     @Restricted(NoExternalUse.class)
     public static boolean DISABLE_VOLUMES_FROM = Boolean.getBoolean(WithContainerStep.class.getName() + ".DISABLE_VOLUMES_FROM");
 
+    /**
+     * {@code inside} normally starts the container with {@code -u} set to the agent's {@code uid:gid}. Set to {@code true}
+     * to start it as the image's own user instead, so its entrypoint can do setup that needs that user, and run each
+     * step as the agent's {@code uid:gid} through {@code docker exec --user}. Linux containers only.
+     */
+    @SuppressFBWarnings(value="MS_SHOULD_BE_FINAL", justification="mutable for scripts")
+    @Restricted(NoExternalUse.class)
+    public static boolean EXEC_AS_AGENT_USER = Boolean.getBoolean(WithContainerStep.class.getName() + ".EXEC_AS_AGENT_USER");
+
     static final String WINDOWS_KILL_SCRIPT = "kill-windows.ps1";
 
     /** Shells tried, in order, to run {@link #WINDOWS_KILL_SCRIPT}: Windows PowerShell, then PowerShell 7 (e.g. nanoserver). */
@@ -272,10 +281,11 @@ public class WithContainerStep extends AbstractStepImpl {
             String[] command = launcher.isUnix() ? DockerClient.getUnixCommand(envHost, "cat") : new String[] {"cmd.exe"};
             // docker top lists process names, not full command lines
             String expectedProcess = DockerClient.processName(command[0]);
-            // Look the user up before starting the container, so a failure here leaves nothing to clean up.
             String userId = dockerClient.whoAmI();
-            // The container runs as the image's own user, so its entrypoint can do setup that needs it; steps get --user on exec.
-            container = dockerClient.run(env, step.image, step.args, ws, volumes, volumesFromContainers, envReduced, "", /* expected to hang until killed */ command);
+            // Opt-in: the container runs as the image's own user, so its entrypoint can do setup that needs it,
+            // and the steps run as the agent user through docker exec --user instead.
+            String execUser = EXEC_AS_AGENT_USER && launcher.isUnix() ? userId : null;
+            container = dockerClient.run(env, step.image, step.args, ws, volumes, volumesFromContainers, envReduced, execUser != null ? "" : userId, /* expected to hang until killed */ command);
             List<String> ps;
             try {
                 ps = dockerClient.listProcess(env, container);
@@ -299,7 +309,7 @@ public class WithContainerStep extends AbstractStepImpl {
 
             ImageAction.add(step.image, run);
             getContext().newBodyInvoker().
-                    withContext(BodyInvoker.mergeLauncherDecorators(getContext().get(LauncherDecorator.class), new Decorator(container, envHost, ws, toolName, dockerVersion, dockerClient.isPodman(), dockerClientEnv(env), userId))).
+                    withContext(BodyInvoker.mergeLauncherDecorators(getContext().get(LauncherDecorator.class), new Decorator(container, envHost, ws, toolName, dockerVersion, dockerClient.isPodman(), dockerClientEnv(env), execUser))).
                     withCallback(new Callback(container, toolName)).
                     start();
             return false;

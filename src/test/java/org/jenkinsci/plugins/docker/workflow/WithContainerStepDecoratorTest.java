@@ -35,6 +35,9 @@ class WithContainerStepDecoratorTest {
     private static final String WS = "/ws";
     private static final String DIR = "/only-in-container";
 
+    /** What {@code inside} passes as the exec user, set only with {@code EXEC_AS_AGENT_USER}. */
+    private String execUser;
+
     @BeforeEach
     void setUp(JenkinsRule rule) {
         r = rule;
@@ -73,6 +76,20 @@ class WithContainerStepDecoratorTest {
         assertThat(l.cmds, not(hasItem("--workdir")));
         assertThat(l.cmds.subList(l.cmds.indexOf("c1") + 1, l.cmds.size()), contains("sh", "-c", "cd '" + DIR + "'; exec \"$@\"", "--", "pwd"));
         assertEquals(WS, l.pwd);
+    }
+
+    @Test
+    void execUserIsPassedToDockerExec() throws Exception {
+        execUser = "1000:1000";
+        Launched l = launch(new VersionNumber("17.12.0"), false, DIR);
+        assertEquals(List.of("docker", "exec", "--user", "1000:1000", "--workdir", DIR, "c1", "pwd"), withoutEnv(l.cmds));
+        assertEquals(l.cmds.size(), l.masks == null ? l.cmds.size() : l.masks.length);
+    }
+
+    @Test
+    void noExecUserByDefault() throws Exception {
+        Launched l = launch(new VersionNumber("17.12.0"), false, WS);
+        assertThat(l.cmds, not(hasItem("--user")));
     }
 
     @Test
@@ -178,7 +195,7 @@ class WithContainerStepDecoratorTest {
                 return unix;
             }
         };
-        WithContainerStep.Decorator decorator = new WithContainerStep.Decorator("c1", new EnvVars(), ws, null, version, podman, dockerEnv);
+        WithContainerStep.Decorator decorator = new WithContainerStep.Decorator("c1", new EnvVars(), ws, null, version, podman, dockerEnv, execUser);
         List<String> envs = new ArrayList<>(List.of("FOO=bar"));
         envs.addAll(Arrays.asList(extraEnvs));
         // A Unix agent's path as is: new File(dir) would turn it into \... on Windows.
