@@ -390,6 +390,8 @@ public class WithContainerStep extends AbstractStepImpl {
                     }
                     List<String> prefix = new ArrayList<>(Arrays.asList(executable, "exec"));
                     List<Boolean> masksPrefixList = new ArrayList<>(Arrays.asList(false, false));
+                    // Without --workdir a Windows command is run as `cmd /c cd /d "dir" && ...`.
+                    List<String> windowsCd = null;
                     if (ws != null) {
                         FilePath cwd = starter.pwd();
                         if (cwd != null) {
@@ -405,11 +407,17 @@ public class WithContainerStep extends AbstractStepImpl {
                                     }
                                     masksPrefixList.add(false);
                                 } else {
-                                    String safePath = path.replace("'", "'\"'\"'");
                                     if (super.isUnix()) {
+                                        String safePath = path.replace("'", "'\"'\"'");
                                         starter.cmds().addAll(0, Arrays.asList("sh", "-c", "cd '" + safePath + "'; exec \"$@\"", "--"));
+                                        boolean[] m = starter.masks();
+                                        if (m != null) { // keep the caller's masks lined up with its own arguments
+                                            boolean[] shifted = new boolean[m.length + 4];
+                                            System.arraycopy(m, 0, shifted, 4, m.length);
+                                            starter.masks(shifted);
+                                        }
                                     } else {
-                                        starter.cmds().addAll(0, Arrays.asList("cmd", "/c", "cd \"" + safePath + "\"", "&&"));
+                                        windowsCd = Arrays.asList("cd", "/d", "\"" + path + "\"", "&&");
                                     }
                                 }
                                 // Both reach path in the container; docker exec itself runs on the host, where it may not exist.
@@ -459,41 +467,49 @@ public class WithContainerStep extends AbstractStepImpl {
                                                          .collect(Collectors.toList()));
                     }
 
+                    List<String> original = starter.cmds();
                     boolean[] originalMasks = starter.masks();
                     if (originalMasks == null) {
-                        originalMasks = new boolean[starter.cmds().size()];
+                        originalMasks = new boolean[original.size()];
                     }
 
-                    List<String> cmds = new ArrayList<>();
-                    cmds.addAll(prefix);
-
-                    if (!super.isUnix() && starter.cmds().size() >= 3 && "cmd".equals(starter.cmds().get(0)) && "/c".equalsIgnoreCase(starter.cmds().get(1))) {
+                    List<String> cmds = new ArrayList<>(prefix);
+                    List<Boolean> cmdMasks = new ArrayList<>(masksPrefixList);
+                    int rest = 0;
+                    if (!super.isUnix() && original.size() >= 3 && "cmd".equals(original.get(0)) && "/c".equalsIgnoreCase(original.get(1))) {
                         // JENKINS-75102 Docker exec on Windows processes character escaping differently.
                         // Modify launch to work with special characters in a way that docker exec can handle.
-                        cmds.addAll(starter.cmds().subList(0, 2));
-                        if (hasWorkdir) {
-                            cmds.add("call");
-                            cmds.addAll(starter.cmds().subList(2, starter.cmds().size()).stream()
-                                .map(cmd -> cmd.replaceAll("\"\"(.*)\"\"", "\"$1\"")).collect(Collectors.toList()));
-                        } else {
-                            cmds.addAll(starter.cmds().subList(2, 4));
-                            cmds.add("call");
-                            // Skip the duplicate "cmd /c" as we concatenate using && instead
-                            cmds.addAll(starter.cmds().subList(6, starter.cmds().size()).stream()
-                                .map(cmd -> cmd.replaceAll("\"\"(.*)\"\"", "\"$1\"")).collect(Collectors.toList()));
+                        cmds.addAll(original.subList(0, 2));
+                        cmdMasks.add(originalMasks.length > 0 && originalMasks[0]);
+                        cmdMasks.add(originalMasks.length > 1 && originalMasks[1]);
+                        if (windowsCd != null) {
+                            cmds.addAll(windowsCd);
+                            windowsCd.forEach(c -> cmdMasks.add(false));
                         }
-                    } else {
-                        cmds.addAll(starter.cmds());
+                        cmds.add("call");
+                        cmdMasks.add(false);
+                        for (int i = 2; i < original.size(); i++) {
+                            cmds.add(original.get(i).replaceAll("\"\"(.*)\"\"", "\"$1\""));
+                            cmdMasks.add(i < originalMasks.length && originalMasks[i]);
+                        }
+                        rest = original.size();
+                    } else if (windowsCd != null) {
+                        cmds.addAll(Arrays.asList("cmd", "/c"));
+                        cmds.addAll(windowsCd);
+                        for (int i = 0; i < 2 + windowsCd.size(); i++) {
+                            cmdMasks.add(false);
+                        }
+                    }
+                    for (int i = rest; i < original.size(); i++) {
+                        cmds.add(original.get(i));
+                        cmdMasks.add(i < originalMasks.length && originalMasks[i]);
                     }
                     starter.cmds(cmds);
 
-                    boolean[] masks = new boolean[originalMasks.length + prefix.size()];
-                    boolean[] masksPrefix = new boolean[masksPrefixList.size()];
-                    for (int i = 0; i < masksPrefix.length; i++) {
-                        masksPrefix[i] = masksPrefixList.get(i);
+                    boolean[] masks = new boolean[cmdMasks.size()];
+                    for (int i = 0; i < masks.length; i++) {
+                        masks[i] = cmdMasks.get(i);
                     }
-                    System.arraycopy(masksPrefix, 0, masks, 0, masksPrefix.length);
-                    System.arraycopy(originalMasks, 0, masks, prefix.size(), originalMasks.length);
                     starter.masks(masks);
 
                     // Steps such as sshagent launch without the build environment, which docker exec still needs to reach the right daemon.
