@@ -415,27 +415,31 @@ public class DockerClient {
         return String.format("%s:%s", userId, groupId);
     }
 
-    public String getEngine() throws IOException, InterruptedException {
-
-        String engine = "docker";
-
-        String cmd = executeCommand("docker", "--version");
-        if (cmd.toLowerCase().contains("podman")) {
-            engine = "podman";
+    /**
+     * Whether the daemon runs rootless, asked through the same docker executable and environment as the other calls
+     * (so {@code DOCKER_HOST} and tool installations are honored).
+     * Rootless Docker lists {@code name=rootless} in its security options; podman reports it in its host info.
+     * In both cases root in the container is the agent user on the host, so {@code -u uid:gid} would map to an unrelated
+     * subordinate id that can't write the workspace (JENKINS-74995).
+     */
+    public boolean isRootless(@NonNull EnvVars launchEnv) throws IOException, InterruptedException {
+        if (!launcher.isUnix()) {
+            return false;
         }
-        else {
-            String rootless = executeCommand("docker", "info", "-f", "{{.SecurityOptions}}" );
-            if (rootless.toLowerCase().contains("rootless")) {
-                engine = "docker-rootless";
-            }
+        if (isPodmanExecutable(launchEnv)) {
+            LaunchResult result = launch(launchEnv, true, "info", "-f", "{{.Host.Security.Rootless}}");
+            return result.getStatus() == 0 && result.getOut().trim().equals("true");
         }
-
-        return engine;
+        LaunchResult result = launch(launchEnv, true, "info", "-f", "{{json .SecurityOptions}}");
+        return result.getStatus() == 0 && result.getOut().contains("name=rootless");
     }
 
-    public boolean isRootless() throws IOException, InterruptedException {
-        String engine = getEngine();
-        return engine.equals("docker-rootless") || engine.equals("podman");
+    /**
+     * Whether the docker executable is podman, using the given environment.
+     */
+    public boolean isPodmanExecutable(@NonNull EnvVars launchEnv) throws IOException, InterruptedException {
+        LaunchResult result = launch(launchEnv, true, "--version");
+        return result.getStatus() == 0 && result.getOut().trim().startsWith("podman ");
     }
 
     private static final Pattern hostnameMount = Pattern.compile("(?<=/containers/)[a-z0-9]{64}(?=/hostname)|(?<=/containers/overlay-containers/)[a-z0-9]{64}(?=/userdata/hostname)");

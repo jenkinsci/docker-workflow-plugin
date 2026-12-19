@@ -50,6 +50,7 @@ import org.jenkinsci.plugins.docker.commons.fingerprint.ContainerRecord;
 import org.jenkinsci.plugins.docker.workflow.DockerTestUtil;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.jvnet.hudson.test.Issue;
 
 /**
  * @author <a href="mailto:tom.fennelly@gmail.com">tom.fennelly@gmail.com</a>
@@ -219,6 +220,39 @@ class DockerClientTest {
         };
         new DockerClient(launcher, null, null).rmi(new EnvVars(), "my/image:1.0");
         assertEquals(Arrays.asList("rmi", "-f", "my/image:1.0"), launched.subList(launched.size() - 3, launched.size()));
+    }
+
+    @Issue("JENKINS-74995")
+    @Test
+    void test_is_rootless() throws Exception {
+        EnvVars env = new EnvVars();
+        assertTrue(clientAnswering("Docker version 27.5.1, build 9f9e405", "[\"name=seccomp,profile=builtin\",\"name=rootless\",\"name=cgroupns\"]").isRootless(env));
+        assertFalse(clientAnswering("Docker version 27.5.1, build 9f9e405", "[\"name=apparmor\",\"name=seccomp,profile=builtin\"]").isRootless(env));
+        assertTrue(clientAnswering("podman version 5.4.0", "true").isRootless(env));
+        assertFalse(clientAnswering("podman version 5.4.0", "false").isRootless(env));
+        assertTrue(clientAnswering("podman version 5.4.0", "true").isPodmanExecutable(env));
+        assertFalse(clientAnswering("Docker version 27.5.1, build 9f9e405", "").isPodmanExecutable(env));
+    }
+
+    /** A client whose docker answers {@code --version} and {@code info} with the given output. */
+    private static DockerClient clientAnswering(String versionOutput, String infoOutput) {
+        Launcher launcher = new Launcher.DummyLauncher(StreamTaskListener.fromStderr()) {
+            @Override public Proc launch(ProcStarter starter) throws IOException {
+                List<String> cmds = starter.cmds();
+                String out = cmds.contains("--version") ? versionOutput : cmds.contains("info") ? infoOutput : "";
+                starter.stdout().write((out + "\n").getBytes(StandardCharsets.UTF_8));
+                return new Proc() {
+                    @Override public boolean isAlive() { return false; }
+                    @Override public void kill() {}
+                    @Override public int join() { return 0; }
+                    @Override public InputStream getStdout() { return null; }
+                    @Override public InputStream getStderr() { return null; }
+                    @Override public OutputStream getStdin() { return null; }
+                };
+            }
+            @Override public boolean isUnix() { return true; }
+        };
+        return new DockerClient(launcher, null, null);
     }
 
     @Test
