@@ -77,14 +77,15 @@
                 These commands run in the same working directory (normally a Jenkins agent workspace), which means that the Docker server must be on localhost.
             </p>
         </dd>
-        <dt><code>Image.tag([tagname])</code></dt>
+        <dt><code>Image.tag([tagname[, force[, imageName]]])</code></dt>
         <dd>
             <p>
                 Runs <code>docker tag</code> to record a tag of this image (defaulting to the tag it already has).
                 Will rewrite an existing tag if one exists.
+                Pass <code>imageName</code> to tag it under another name, e.g. <code>image.tag('1.0', true, 'other/repo')</code>.
             </p>
         </dd>
-        <dt><code>Image.push([tagname])</code></dt>
+        <dt><code>Image.push([tagname[, force[, imageName]]])</code></dt>
         <dd>
             <p>
                 Pushes an image to the registry after tagging it as with the <code>tag</code> method.
