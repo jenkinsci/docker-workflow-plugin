@@ -109,10 +109,40 @@ class WithContainerStepDecoratorTest {
         assertThat(l.envs, not(hasItem("DOCKER_HOST=tcp://remote:2376")));
     }
 
+    @Test
+    void windowsBefore17_12UsesCd() throws Exception {
+        Launched l = launchWindows("C:\\ws\\sub", "cmd", "/c", "\"\"C:\\ws@tmp\\script.bat\"\"");
+        assertThat(l.cmds, not(hasItem("--workdir")));
+        assertEquals(List.of("cmd", "/c", "cd", "/d", "\"C:\\ws\\sub\"", "&&", "call", "\"C:\\ws@tmp\\script.bat\""), afterContainer(l.cmds));
+        assertEquals(WINDOWS_WS, l.pwd);
+        assertEquals(l.cmds.size(), l.masks.length);
+    }
+
+    @Test
+    void windowsBefore17_12InWorkspaceNeedsNoCd() throws Exception {
+        Launched l = launchWindows(WINDOWS_WS, "cmd", "/c", "\"\"C:\\ws@tmp\\script.bat\"\"");
+        assertEquals(List.of("cmd", "/c", "call", "\"C:\\ws@tmp\\script.bat\""), afterContainer(l.cmds));
+        assertEquals(l.cmds.size(), l.masks.length);
+    }
+
+    @Test
+    void windowsBefore17_12WrapsOtherCommands() throws Exception {
+        Launched l = launchWindows("C:\\ws\\sub", "whoami");
+        assertEquals(List.of("cmd", "/c", "cd", "/d", "\"C:\\ws\\sub\"", "&&", "whoami"), afterContainer(l.cmds));
+        assertEquals(l.cmds.size(), l.masks.length);
+    }
+
+    private static final String WINDOWS_WS = "C:\\ws";
+
+    private static List<String> afterContainer(List<String> cmds) {
+        return cmds.subList(cmds.indexOf("c1") + 1, cmds.size());
+    }
+
     private static final class Launched {
         List<String> cmds;
         List<String> envs;
         String pwd;
+        boolean[] masks;
     }
 
     private Launched launch(VersionNumber version, boolean podman, String dir) throws Exception {
@@ -120,12 +150,21 @@ class WithContainerStepDecoratorTest {
     }
 
     private Launched launch(VersionNumber version, boolean podman, String dir, EnvVars dockerEnv, String... extraEnvs) throws Exception {
+        return launch(version, podman, true, WS, dir, List.of("pwd"), dockerEnv, extraEnvs);
+    }
+
+    private Launched launchWindows(String dir, String... cmds) throws Exception {
+        return launch(new VersionNumber("17.11.0"), false, false, WINDOWS_WS, dir, List.of(cmds), new EnvVars());
+    }
+
+    private Launched launch(VersionNumber version, boolean podman, boolean unix, String ws, String dir, List<String> cmds, EnvVars dockerEnv, String... extraEnvs) throws Exception {
         Launched launched = new Launched();
         Launcher recorder = new Launcher.DummyLauncher(StreamTaskListener.fromStdout()) {
             @Override public Proc launch(ProcStarter starter) {
                 launched.cmds = new ArrayList<>(starter.cmds());
                 launched.envs = Arrays.asList(starter.envs());
                 launched.pwd = starter.pwd() == null ? null : starter.pwd().getRemote();
+                launched.masks = starter.masks();
                 return new Proc() { // DummyLauncher's own launch throws
                     @Override public boolean isAlive() { return false; }
                     @Override public void kill() {}
@@ -136,14 +175,14 @@ class WithContainerStepDecoratorTest {
                 };
             }
             @Override public boolean isUnix() {
-                return true;
+                return unix;
             }
         };
-        WithContainerStep.Decorator decorator = new WithContainerStep.Decorator("c1", new EnvVars(), WS, null, version, podman, dockerEnv);
+        WithContainerStep.Decorator decorator = new WithContainerStep.Decorator("c1", new EnvVars(), ws, null, version, podman, dockerEnv);
         List<String> envs = new ArrayList<>(List.of("FOO=bar"));
         envs.addAll(Arrays.asList(extraEnvs));
         // A Unix agent's path as is: new File(dir) would turn it into \... on Windows.
-        decorator.decorate(recorder, r.jenkins).launch().cmds("pwd").pwd(new FilePath((VirtualChannel) null, dir)).envs(envs.toArray(new String[0])).join();
+        decorator.decorate(recorder, r.jenkins).launch().cmds(cmds).pwd(new FilePath((VirtualChannel) null, dir)).envs(envs.toArray(new String[0])).join();
         return launched;
     }
 
