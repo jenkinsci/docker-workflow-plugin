@@ -392,6 +392,12 @@ public class DockerClient {
         return result;
     }
 
+    private String executeCommand(String... command) throws IOException, InterruptedException {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        launcher.launch().cmds(command).quiet(true).stdout(output).start().joinWithTimeout(CLIENT_TIMEOUT, TimeUnit.SECONDS, launcher.getListener());
+        return output.toString(Charset.defaultCharset()).trim();
+    }
+
     /**
      * Who is executing this {@link DockerClient} instance.
      *
@@ -402,15 +408,38 @@ public class DockerClient {
             // Windows does not support username
             return "";
         }
-        ByteArrayOutputStream userId = new ByteArrayOutputStream();
-        launcher.launch().cmds("id", "-u").quiet(true).stdout(userId).start().joinWithTimeout(CLIENT_TIMEOUT, TimeUnit.SECONDS, launcher.getListener());
 
-        ByteArrayOutputStream groupId = new ByteArrayOutputStream();
-        launcher.launch().cmds("id", "-g").quiet(true).stdout(groupId).start().joinWithTimeout(CLIENT_TIMEOUT, TimeUnit.SECONDS, launcher.getListener());
+        String userId = executeCommand("id", "-u");
+        String groupId = executeCommand("id", "-g");
 
-        final String charsetName = Charset.defaultCharset().name();
-        return String.format("%s:%s", userId.toString(charsetName).trim(), groupId.toString(charsetName).trim());
+        return String.format("%s:%s", userId, groupId);
+    }
 
+    /**
+     * Whether the daemon runs rootless, asked through the same docker executable and environment as the other calls
+     * (so {@code DOCKER_HOST} and tool installations are honored).
+     * Rootless Docker lists {@code name=rootless} in its security options; podman reports it in its host info.
+     * In both cases root in the container is the agent user on the host, so {@code -u uid:gid} would map to an unrelated
+     * subordinate id that can't write the workspace (JENKINS-74995).
+     */
+    public boolean isRootless(@NonNull EnvVars launchEnv) throws IOException, InterruptedException {
+        if (!launcher.isUnix()) {
+            return false;
+        }
+        if (isPodmanExecutable(launchEnv)) {
+            LaunchResult result = launch(launchEnv, true, "info", "-f", "{{.Host.Security.Rootless}}");
+            return result.getStatus() == 0 && result.getOut().trim().equals("true");
+        }
+        LaunchResult result = launch(launchEnv, true, "info", "-f", "{{json .SecurityOptions}}");
+        return result.getStatus() == 0 && result.getOut().contains("name=rootless");
+    }
+
+    /**
+     * Whether the docker executable is podman, using the given environment.
+     */
+    public boolean isPodmanExecutable(@NonNull EnvVars launchEnv) throws IOException, InterruptedException {
+        LaunchResult result = launch(launchEnv, true, "--version");
+        return result.getStatus() == 0 && result.getOut().trim().startsWith("podman ");
     }
 
     private static final Pattern hostnameMount = Pattern.compile("(?<=/containers/)[a-z0-9]{64}(?=/hostname)|(?<=/containers/overlay-containers/)[a-z0-9]{64}(?=/userdata/hostname)");
