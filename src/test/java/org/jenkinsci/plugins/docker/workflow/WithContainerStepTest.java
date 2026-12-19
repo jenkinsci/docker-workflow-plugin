@@ -47,8 +47,11 @@ import java.io.IOException;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -156,11 +159,8 @@ class WithContainerStepTest {
     void hungDaemon() throws Throwable {
         story.then(j -> {
                 DockerTestUtil.assumeDocker();
-                Process proc = new ProcessBuilder("sudo", "pgrep", "dockerd").inheritIO().start();
-                while (proc.isAlive()) {
-                    proc.waitFor(15, TimeUnit.SECONDS);
-                }
-            assumeTrue(proc.exitValue() == 0,
+                int rc = sudo("pgrep", "dockerd");
+            assumeTrue(rc == 0,
                 "we are in an interactive environment and can pause dockerd");
                 logging.record("org.jenkinsci.plugins.workflow.support.concurrent.Timeout", Level.FINE); // TODO use Timeout.class when workflow-support 2.13+
             WorkflowJob p = j.jenkins.createProject(WorkflowJob.class, "prj");
@@ -178,24 +178,35 @@ class WithContainerStepTest {
                 try {
                     WorkflowRun b = p.scheduleBuild2(0).waitForStart();
                     j.waitForMessage("+ sleep infinity", b);
-                    proc = new ProcessBuilder("sudo", "killall", "-STOP", "dockerd").inheritIO().start();
-                    while (proc.isAlive()) {
-                        proc.waitFor(15, TimeUnit.SECONDS);
-                    }
-                    assumeTrue(proc.exitValue() == 0, "could suspend dockerd");
+                    rc = sudo("killall", "-STOP", "dockerd");
+                    assumeTrue(rc == 0, "could suspend dockerd");
                     try {
                         j.assertBuildStatus(Result.ABORTED, j.waitForCompletion(b));
                     } finally {
-                        proc = new ProcessBuilder("sudo", "killall", "-CONT", "dockerd").inheritIO().start();
-                        while (proc.isAlive()) {
-                            proc.waitFor(15, TimeUnit.SECONDS);
-                        }
-                        assumeTrue(proc.exitValue() == 0, "could resume dockerd");
+                        rc = sudo("killall", "-CONT", "dockerd");
+                        assumeTrue(rc == 0, "could resume dockerd");
                     }
                 } finally {
                     DockerClient.CLIENT_TIMEOUT = origTimeout;
                 }
         });
+    }
+
+    /**
+     * Runs a sudo command, giving up after 15s since a password prompt would otherwise hang the test.
+     * @return the exit code
+     */
+    private static int sudo(String... args) throws Exception {
+        List<String> cmd = new ArrayList<>();
+        cmd.add("sudo");
+        cmd.add("-n"); // fail rather than prompt for a password
+        cmd.addAll(Arrays.asList(args));
+        Process proc = new ProcessBuilder(cmd).inheritIO().start();
+        if (!proc.waitFor(15, TimeUnit.SECONDS)) {
+            proc.destroyForcibly();
+            assumeTrue(false, "timed out running " + cmd);
+        }
+        return proc.exitValue();
     }
 
     @Test
