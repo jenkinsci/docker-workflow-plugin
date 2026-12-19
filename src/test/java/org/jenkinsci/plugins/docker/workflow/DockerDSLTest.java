@@ -619,6 +619,30 @@ class DockerDSLTest {
         });
     }
 
+    @Issue("JENKINS-39746")
+    @Test
+    void containerExec() throws Throwable {
+        story.then(j -> {
+                assumeDocker();
+                assumeNotWindows();
+            WorkflowJob p = j.jenkins.createProject(WorkflowJob.class, "prj");
+                p.setDefinition(new CpsFlowDefinition(
+                    """
+                        node {
+                          docker.image('busybox').withRun('', 'sleep 60') { c ->
+                            echo "the answer is ${c.exec('echo 42')}"
+                            echo "piped: ${c.exec('echo one two | wc -w')}"
+                            def quoted = c.exec('echo "a  b" \\'$HOME\\'')
+                            echo "quoted: ${quoted}"
+                          }
+                        }""", true));
+            WorkflowRun b = j.assertBuildStatusSuccess(p.scheduleBuild2(0));
+            j.assertLogContains("the answer is 42", b);
+            j.assertLogContains("piped: 2", b);
+            j.assertLogContains("quoted: a  b $HOME", b);
+        });
+    }
+
     @Issue("https://github.com/jenkinsci/docker-workflow-plugin/issues/494")
     @Test
     void runWithRegistry() throws Throwable {

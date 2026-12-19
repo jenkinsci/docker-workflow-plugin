@@ -151,8 +151,10 @@
         <dt><code>Container.exec(command)</code></dt>
         <dd>
             <p>
-            Execute <code>command</code> within the running Container.
-            This returns the stdout of the command executed
+                Runs <code>command</code> in the running container with <code>docker exec</code> and returns its standard output.
+                The command goes through the container's shell (<code>sh -c</code>, or <code>cmd /c</code> on Windows agents),
+                so pipes and redirects work, e.g. <code>c.exec('cat /etc/hosts | grep localhost')</code>.
+                The build fails if the command exits with a non-zero status.
             </p>
         </dd>
         <dt><code>Container.inspect([format])</code></dt>
