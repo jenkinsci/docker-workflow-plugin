@@ -49,6 +49,7 @@ import org.jenkinsci.plugins.docker.commons.fingerprint.ContainerRecord;
 import org.jenkinsci.plugins.docker.workflow.DockerTestUtil;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.jvnet.hudson.test.Issue;
 
 /**
  * @author <a href="mailto:tom.fennelly@gmail.com">tom.fennelly@gmail.com</a>
@@ -182,6 +183,33 @@ class DockerClientTest {
             }
         };
         return new DockerClient(launcher, null, null);
+    }
+
+    @Issue("JENKINS-47415")
+    @Test
+    void test_version_uses_launch_env() throws Exception {
+        List<String> envs = new ArrayList<>();
+        Launcher launcher = new Launcher.DummyLauncher(StreamTaskListener.fromStderr()) {
+            @Override public Proc launch(ProcStarter starter) throws IOException {
+                envs.addAll(Arrays.asList(starter.envs()));
+                starter.stdout().write("Docker version 27.5.1, build 9f9e405\n".getBytes(StandardCharsets.UTF_8));
+                return new Proc() {
+                    @Override public boolean isAlive() { return false; }
+                    @Override public void kill() {}
+                    @Override public int join() { return 0; }
+                    @Override public InputStream getStdout() { return null; }
+                    @Override public InputStream getStderr() { return null; }
+                    @Override public OutputStream getStdin() { return null; }
+                };
+            }
+        };
+        EnvVars env = new EnvVars("DOCKER_HOST", "tcp://remote:2376");
+        DockerClient client = new DockerClient(launcher, null, null);
+        assertEquals(new VersionNumber("27.5.1"), client.version(env));
+        assertTrue(envs.contains("DOCKER_HOST=tcp://remote:2376"), envs.toString());
+        envs.clear();
+        assertFalse(client.isPodman(env));
+        assertTrue(envs.contains("DOCKER_HOST=tcp://remote:2376"), envs.toString());
     }
 
     @Test

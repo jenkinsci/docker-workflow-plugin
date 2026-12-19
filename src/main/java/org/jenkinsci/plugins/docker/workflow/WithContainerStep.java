@@ -215,7 +215,7 @@ public class WithContainerStep extends AbstractStepImpl {
                 ? new DockerClient(launcher, node, toolName)
                 : new WindowsDockerClient(launcher, node, toolName);
 
-            VersionNumber dockerVersion = dockerClient.version();
+            VersionNumber dockerVersion = dockerClient.version(env);
             if (dockerVersion != null) {
                 if (dockerVersion.isOlderThan(new VersionNumber("1.7"))) {
                     throw new AbortException("The docker version is less than v1.7. Pipeline functions requiring 'docker exec' (e.g. 'docker.inside') or SELinux labeling will not work.");
@@ -294,7 +294,7 @@ public class WithContainerStep extends AbstractStepImpl {
 
             ImageAction.add(step.image, run);
             getContext().newBodyInvoker().
-                    withContext(BodyInvoker.mergeLauncherDecorators(getContext().get(LauncherDecorator.class), new Decorator(container, envHost, ws, toolName, dockerVersion, dockerClient.isPodman(), dockerClientEnv(env)))).
+                    withContext(BodyInvoker.mergeLauncherDecorators(getContext().get(LauncherDecorator.class), new Decorator(container, envHost, ws, toolName, dockerVersion, dockerClient.isPodman(env), dockerClientEnv(env)))).
                     withCallback(new Callback(container, toolName)).
                     start();
             return false;

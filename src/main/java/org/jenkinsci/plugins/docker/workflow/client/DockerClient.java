@@ -293,7 +293,17 @@ public class DockerClient {
      * otherwise {@code null}.
      */
     public @CheckForNull VersionNumber version() throws IOException, InterruptedException {
-        LaunchResult result = launch(new EnvVars(), true, "--version");
+        return version(new EnvVars());
+    }
+
+    /**
+     * Get the docker version, launching docker with the given environment (e.g. {@code DOCKER_HOST}).
+     *
+     * @return The {@link VersionNumber} instance if the version string matches the expected format,
+     * otherwise {@code null}.
+     */
+    public @CheckForNull VersionNumber version(@NonNull EnvVars launchEnv) throws IOException, InterruptedException {
+        LaunchResult result = launch(launchEnv, true, "--version");
         if (result.getStatus() == 0) {
             return parseVersionNumber(result.getOut());
         } else {
@@ -306,7 +316,14 @@ public class DockerClient {
      * Its version numbers are podman's own, so they say nothing about Docker features.
      */
     public boolean isPodman() throws IOException, InterruptedException {
-        LaunchResult result = launch(new EnvVars(), true, "--version");
+        return isPodman(new EnvVars());
+    }
+
+    /**
+     * Like {@link #isPodman()}, launching docker with the given environment.
+     */
+    public boolean isPodman(@NonNull EnvVars launchEnv) throws IOException, InterruptedException {
+        LaunchResult result = launch(launchEnv, true, "--version");
         return result.getStatus() == 0 && result.getOut().trim().startsWith("podman ");
     }
 
