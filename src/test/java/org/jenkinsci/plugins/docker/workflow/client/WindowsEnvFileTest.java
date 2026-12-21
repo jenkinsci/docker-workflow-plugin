@@ -1,5 +1,12 @@
 package org.jenkinsci.plugins.docker.workflow.client;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
 import hudson.Functions;
 import hudson.Launcher;
 import hudson.Proc;
@@ -23,16 +30,13 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import org.junit.Rule;
-import org.junit.Test;
-import org.junit.rules.TemporaryFolder;
-import static org.junit.Assert.*;
-import static org.junit.Assume.assumeTrue;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
-public class WindowsEnvFileTest {
+class WindowsEnvFileTest {
     private final Launcher launcher = new Launcher.LocalLauncher(TaskListener.NULL);
     private final WindowsEnvFile envFiles = envFiles(launcher, "27.0.0");
-    @Rule public TemporaryFolder tmp = new TemporaryFolder();
+    @TempDir Path tmp;
 
     private static WindowsEnvFile envFiles(Launcher launcher, String version) {
         return new WindowsEnvFile(launcher, new DockerClient(launcher, null, null) {
@@ -43,7 +47,7 @@ public class WindowsEnvFileTest {
     }
 
     @Test
-    public void preservesDiagnosticsWithoutExposingEnvironment() {
+    void preservesDiagnosticsWithoutExposingEnvironment() {
         WindowsEnvFile.Prepared env = new WindowsEnvFile.Prepared(null, "C:\\private\\env",
                 List.of("PASSWORD=secret", "MULTI=first\nsecond"));
         assertEquals("daemon unavailable", env.sanitizeDiagnostic("daemon unavailable"));
@@ -55,7 +59,7 @@ public class WindowsEnvFileTest {
     }
 
     @Test
-    public void preservesEnvironmentValuesInDockerDiagnostics() {
+    void preservesEnvironmentValuesInDockerDiagnostics() {
         WindowsEnvFile.Prepared env = new WindowsEnvFile.Prepared(null, "private-env-file",
                 List.of("LONG=long-secret", "SHORT=1"));
         assertEquals("cannot use long-secret; build 1.0",
@@ -63,12 +67,12 @@ public class WindowsEnvFileTest {
     }
 
     @Test
-    public void asynchronousCleanupWaitsForExitAndRetainsFileWhenStatusFails() throws Exception {
+    void asynchronousCleanupWaitsForExitAndRetainsFileWhenStatusFails() throws Exception {
         ExecutorService executor = Executors.newSingleThreadExecutor();
         try {
             LocalChannel channel = new LocalChannel(executor);
-            Path runningDir = tmp.newFolder("running").toPath();
-            Path failedDir = tmp.newFolder("unknown").toPath();
+            Path runningDir = Files.createDirectory(tmp.resolve("running"));
+            Path failedDir = Files.createDirectory(tmp.resolve("unknown"));
             Path runningFile = Files.writeString(runningDir.resolve("env"), "test");
             Path failedFile = Files.writeString(failedDir.resolve("env"), "test");
             AtomicBoolean alive = new AtomicBoolean(true);
@@ -78,26 +82,26 @@ public class WindowsEnvFileTest {
             Proc unknown = process(() -> { errors.countDown(); throw new IOException("status unavailable"); });
             new WindowsEnvFile.Prepared(channel, runningFile.toString(), List.of()).finishLaunch(running);
             new WindowsEnvFile.Prepared(channel, failedFile.toString(), List.of()).finishLaunch(unknown);
-            assertTrue("process was not checked", checked.await(15, TimeUnit.SECONDS));
-            assertTrue("file deleted while process was alive", Files.exists(runningFile));
+            assertTrue(checked.await(15, TimeUnit.SECONDS), "process was not checked");
+            assertTrue(Files.exists(runningFile), "file deleted while process was alive");
             alive.set(false);
-            assertTrue("status retries did not run", errors.await(25, TimeUnit.SECONDS));
+            assertTrue(errors.await(25, TimeUnit.SECONDS), "status retries did not run");
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
             while (Files.exists(runningFile) && System.nanoTime() < deadline) {
                 Thread.sleep(100);
             }
-            assertFalse("file retained after confirmed exit", Files.exists(runningFile));
-            assertTrue("file deleted despite unknown process state", Files.exists(failedFile));
+            assertFalse(Files.exists(runningFile), "file retained after confirmed exit");
+            assertTrue(Files.exists(failedFile), "file deleted despite unknown process state");
         } finally {
             executor.shutdownNow();
         }
     }
 
     @Test
-    public void deletesFileAfterSynchronousLaunch() throws Exception {
+    void deletesFileAfterSynchronousLaunch() throws Exception {
         ExecutorService executor = Executors.newSingleThreadExecutor();
         try {
-            Path directory = tmp.newFolder("synchronous-launch").toPath();
+            Path directory = Files.createDirectory(tmp.resolve("synchronous-launch"));
             Path file = Files.writeString(directory.resolve("env"), "test");
             new WindowsEnvFile.Prepared(new LocalChannel(executor), file.toString(), List.of())
                     .finishLaunch(null);
@@ -123,7 +127,7 @@ public class WindowsEnvFileTest {
     }
 
     @Test
-    public void selectsCompatibleValues() {
+    void selectsCompatibleValues() {
         assertTrue(WindowsEnvFile.canSerialize("EMPTY="));
         assertTrue(WindowsEnvFile.canSerialize("VALUE= \t\u00e9=\"C:\\dir\\file\""));
         assertFalse(WindowsEnvFile.canSerialize("MULTI=first\r\nsecond"));
@@ -134,7 +138,7 @@ public class WindowsEnvFileTest {
     }
 
     @Test
-    public void partitionsEnvironmentByCompatibilityAndPrecedence() {
+    void partitionsEnvironmentByCompatibilityAndPrecedence() {
         WindowsEnvFile.EnvironmentArguments args = WindowsEnvFile.partitionEnvironment(
                 List.of("SAFE=value", "EMPTY=", "MULTI=first\nsecond", "EXPAND=$VAR",
                         "MODE=plugin", "DUP=first", "dup=second", "SPACE=value "),
@@ -146,7 +150,7 @@ public class WindowsEnvFileTest {
     }
 
     @Test
-    public void keepsEverythingInlineWhenOptionsCannotBeInspected() {
+    void keepsEverythingInlineWhenOptionsCannotBeInspected() {
         List<String> environment = List.of("FIRST=value", "SECOND=value");
         for (List<String> options : List.of(List.of("--env", "$VARIABLE"), List.of("-e"), List.of("-te"))) {
             WindowsEnvFile.EnvironmentArguments args = WindowsEnvFile.partitionEnvironment(environment, options);
@@ -156,7 +160,7 @@ public class WindowsEnvFileTest {
     }
 
     @Test
-    public void preservesInlineConflictsWithoutCreatingAFile() throws Exception {
+    void preservesInlineConflictsWithoutCreatingAFile() throws Exception {
         WindowsEnvFile.Prepared env = envFiles.prepare(
                 List.of("MODE=synthetic-secret", "MULTI=first\nsecond"),
                 List.of("--env=mode=original"));
@@ -169,7 +173,7 @@ public class WindowsEnvFileTest {
     }
 
     @Test
-    public void fallsBackToInlineArgumentsWhenPrivateFileCannotBeCreated() throws Exception {
+    void fallsBackToInlineArgumentsWhenPrivateFileCannotBeCreated() throws Exception {
         Launcher launcherWithoutChannel = new Launcher.LocalLauncher(TaskListener.NULL) {
             @Override public VirtualChannel getChannel() {
                 return null;
@@ -186,7 +190,7 @@ public class WindowsEnvFileTest {
     }
 
     @Test
-    public void fallsBackToInlineArgumentsWhenDockerCliDoesNotSupportEnvFile() throws Exception {
+    void fallsBackToInlineArgumentsWhenDockerCliDoesNotSupportEnvFile() throws Exception {
         List<String> environment = List.of("SAFE=value", "MULTI=first\nsecond");
         WindowsEnvFile.Prepared env = envFiles(launcher, "19.03.15").prepare(environment, List.of());
 
@@ -198,7 +202,7 @@ public class WindowsEnvFileTest {
     }
 
     @Test
-    public void checksMinimumVersionBeforeCreatingFile() throws Exception {
+    void checksMinimumVersionBeforeCreatingFile() throws Exception {
         AtomicInteger fileAttempts = new AtomicInteger();
         Launcher noChannel = new Launcher.LocalLauncher(TaskListener.NULL) {
             @Override public VirtualChannel getChannel() {
@@ -210,7 +214,7 @@ public class WindowsEnvFileTest {
             WindowsEnvFile files = envFiles(noChannel, version);
             files.prepare(List.of("SAFE=value"), List.of());
             int expected = version.equals("20.10.0") || version.equals("27.0.0") ? 1 : 0;
-            assertEquals(version, expected, fileAttempts.getAndSet(0));
+            assertEquals(expected, fileAttempts.getAndSet(0), version);
         }
         WindowsEnvFile unknown = envFiles(noChannel, null);
         unknown.prepare(List.of("SAFE=value"), List.of());
@@ -218,7 +222,7 @@ public class WindowsEnvFileTest {
     }
 
     @Test
-    public void skipsVersionCheckWhenAllEntriesMustBeInline() throws Exception {
+    void skipsVersionCheckWhenAllEntriesMustBeInline() throws Exception {
         WindowsEnvFile files = new WindowsEnvFile(launcher, new DockerClient(launcher, null, null) {
             @Override public VersionNumber version() {
                 throw new AssertionError("Version check is unnecessary");
@@ -229,7 +233,7 @@ public class WindowsEnvFileTest {
     }
 
     @Test
-    public void protectsUniqueFilesAndMasksThePath() throws Exception {
+    void protectsUniqueFilesAndMasksThePath() throws Exception {
         assumeTrue(Functions.isWindows());
         List<String> entries = List.of("EMPTY=", "DOC=\u00e9=quoted\"\\", "MULTI=first\nsecond");
         WindowsEnvFile.Prepared first = envFiles.prepare(entries, List.of());
@@ -255,7 +259,7 @@ public class WindowsEnvFileTest {
     }
 
     @Test
-    public void recoversOldOrphanedFile() throws Exception {
+    void recoversOldOrphanedFile() throws Exception {
         assumeTrue(Functions.isWindows());
         WindowsEnvFile.Prepared orphan = envFiles.prepare(List.of("VALUE=test"), List.of());
         Path orphanPath = envPath(orphan);
