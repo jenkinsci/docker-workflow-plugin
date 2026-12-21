@@ -6,6 +6,7 @@ import hudson.Proc;
 import hudson.os.WindowsUtil;
 import hudson.remoting.VirtualChannel;
 import hudson.util.ArgumentListBuilder;
+import hudson.util.VersionNumber;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
@@ -40,14 +41,27 @@ final class WindowsEnvFile {
     private static final String DATA_FILE = "env";
     private static final String CLEANUP_MARKER = "completed";
     private static final long ORPHAN_MAX_AGE_MILLIS = TimeUnit.DAYS.toMillis(1);
+    // Docker run: CLI support by 1.6.2, no special API requirement.
+    // Docker exec: CLI 20.10.0+ and API 1.25+.
+    private static final VersionNumber MINIMUM_ENV_FILE_VERSION = new VersionNumber("20.10.0");
 
-    private WindowsEnvFile() {}
+    private final Launcher launcher;
+    private final DockerClient client;
+    private @CheckForNull Boolean envFileSupport;
 
-    public static Prepared prepare(Launcher launcher, Collection<String> environment, List<String> options)
+    WindowsEnvFile(Launcher launcher, DockerClient client) {
+        this.launcher = launcher;
+        this.client = client;
+    }
+
+    Prepared prepare(Collection<String> environment, List<String> options)
             throws IOException, InterruptedException {
         EnvironmentArguments arguments = partitionEnvironment(environment, options);
         if (arguments.fileEntries.isEmpty()) {
             return new Prepared(null, null, arguments.inlineEntries);
+        }
+        if (!supportsEnvFile()) {
+            return inlineFallback(environment);
         }
         StringBuilder contents = new StringBuilder();
         for (String entry : arguments.fileEntries) {
@@ -66,6 +80,18 @@ final class WindowsEnvFile {
                     + "falling back to inline -e arguments (" + safeSetupReason(e) + ").");
             return inlineFallback(environment);
         }
+    }
+
+    private boolean supportsEnvFile() throws IOException, InterruptedException {
+        if (envFileSupport == null) {
+            VersionNumber cliVersion = client.version();
+            envFileSupport = cliVersion != null && !cliVersion.isOlderThan(MINIMUM_ENV_FILE_VERSION);
+            if (!envFileSupport) {
+                LOGGER.warning("Docker CLI version " + (cliVersion == null ? "unknown" : cliVersion)
+                        + " does not meet the --env-file requirement; falling back to inline -e arguments.");
+            }
+        }
+        return envFileSupport;
     }
 
     private static Prepared inlineFallback(Collection<String> environment) {

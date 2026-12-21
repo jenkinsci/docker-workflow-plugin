@@ -7,6 +7,7 @@ import hudson.model.TaskListener;
 import hudson.remoting.LocalChannel;
 import hudson.remoting.VirtualChannel;
 import hudson.util.ArgumentListBuilder;
+import hudson.util.VersionNumber;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -21,6 +22,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -29,7 +31,16 @@ import static org.junit.Assume.assumeTrue;
 
 public class WindowsEnvFileTest {
     private final Launcher launcher = new Launcher.LocalLauncher(TaskListener.NULL);
+    private final WindowsEnvFile envFiles = envFiles(launcher, "27.0.0");
     @Rule public TemporaryFolder tmp = new TemporaryFolder();
+
+    private static WindowsEnvFile envFiles(Launcher launcher, String version) {
+        return new WindowsEnvFile(launcher, new DockerClient(launcher, null, null) {
+            @Override public VersionNumber version() {
+                return version == null ? null : new VersionNumber(version);
+            }
+        });
+    }
 
     @Test
     public void preservesDiagnosticsWithoutExposingEnvironment() {
@@ -146,7 +157,7 @@ public class WindowsEnvFileTest {
 
     @Test
     public void preservesInlineConflictsWithoutCreatingAFile() throws Exception {
-        WindowsEnvFile.Prepared env = WindowsEnvFile.prepare(launcher,
+        WindowsEnvFile.Prepared env = envFiles.prepare(
                 List.of("MODE=synthetic-secret", "MULTI=first\nsecond"),
                 List.of("--env=mode=original"));
         assertFalse(env.usesFile());
@@ -165,7 +176,7 @@ public class WindowsEnvFileTest {
             }
         };
         List<String> environment = List.of("SAFE=value", "MULTI=first\nsecond");
-        WindowsEnvFile.Prepared env = WindowsEnvFile.prepare(launcherWithoutChannel, environment, List.of());
+        WindowsEnvFile.Prepared env = envFiles(launcherWithoutChannel, "27.0.0").prepare(environment, List.of());
 
         assertFalse(env.usesFile());
         ArgumentListBuilder args = new ArgumentListBuilder();
@@ -175,11 +186,54 @@ public class WindowsEnvFileTest {
     }
 
     @Test
+    public void fallsBackToInlineArgumentsWhenDockerCliDoesNotSupportEnvFile() throws Exception {
+        List<String> environment = List.of("SAFE=value", "MULTI=first\nsecond");
+        WindowsEnvFile.Prepared env = envFiles(launcher, "19.03.15").prepare(environment, List.of());
+
+        assertFalse(env.usesFile());
+        ArgumentListBuilder args = new ArgumentListBuilder();
+        env.addArguments(args);
+        assertEquals(List.of("-e", "SAFE=value", "-e", "\"MULTI=first\nsecond\""), args.toList());
+        assertArrayEquals(new boolean[] {false, true, false, true}, args.toMaskArray());
+    }
+
+    @Test
+    public void checksMinimumVersionBeforeCreatingFile() throws Exception {
+        AtomicInteger fileAttempts = new AtomicInteger();
+        Launcher noChannel = new Launcher.LocalLauncher(TaskListener.NULL) {
+            @Override public VirtualChannel getChannel() {
+                fileAttempts.incrementAndGet();
+                return null;
+            }
+        };
+        for (String version : List.of("1.6.2", "1.13.0", "19.03.15", "20.10.0", "27.0.0")) {
+            WindowsEnvFile files = envFiles(noChannel, version);
+            files.prepare(List.of("SAFE=value"), List.of());
+            int expected = version.equals("20.10.0") || version.equals("27.0.0") ? 1 : 0;
+            assertEquals(version, expected, fileAttempts.getAndSet(0));
+        }
+        WindowsEnvFile unknown = envFiles(noChannel, null);
+        unknown.prepare(List.of("SAFE=value"), List.of());
+        assertEquals(0, fileAttempts.get());
+    }
+
+    @Test
+    public void skipsVersionCheckWhenAllEntriesMustBeInline() throws Exception {
+        WindowsEnvFile files = new WindowsEnvFile(launcher, new DockerClient(launcher, null, null) {
+            @Override public VersionNumber version() {
+                throw new AssertionError("Version check is unnecessary");
+            }
+        });
+        assertFalse(files.prepare(List.of("MODE=secret"), List.of("-e", "MODE=user")).usesFile());
+        assertFalse(files.prepare(List.of("MULTI=first\nsecond"), List.of()).usesFile());
+    }
+
+    @Test
     public void protectsUniqueFilesAndMasksThePath() throws Exception {
         assumeTrue(Functions.isWindows());
         List<String> entries = List.of("EMPTY=", "DOC=\u00e9=quoted\"\\", "MULTI=first\nsecond");
-        WindowsEnvFile.Prepared first = WindowsEnvFile.prepare(launcher, entries, List.of());
-        WindowsEnvFile.Prepared second = WindowsEnvFile.prepare(launcher, entries, List.of());
+        WindowsEnvFile.Prepared first = envFiles.prepare(entries, List.of());
+        WindowsEnvFile.Prepared second = envFiles.prepare(entries, List.of());
         Path firstPath = envPath(first);
         Path secondPath = envPath(second);
         try {
@@ -203,12 +257,12 @@ public class WindowsEnvFileTest {
     @Test
     public void recoversOldOrphanedFile() throws Exception {
         assumeTrue(Functions.isWindows());
-        WindowsEnvFile.Prepared orphan = WindowsEnvFile.prepare(launcher, List.of("VALUE=test"), List.of());
+        WindowsEnvFile.Prepared orphan = envFiles.prepare(List.of("VALUE=test"), List.of());
         Path orphanPath = envPath(orphan);
         WindowsEnvFile.Prepared current = null;
         try {
             Files.setLastModifiedTime(orphanPath.getParent(), FileTime.from(Instant.now().minusSeconds(25 * 60 * 60)));
-            current = WindowsEnvFile.prepare(launcher, List.of("VALUE=another"), List.of());
+            current = envFiles.prepare(List.of("VALUE=another"), List.of());
             assertFalse(Files.exists(orphanPath));
         } finally {
             if (current != null) {

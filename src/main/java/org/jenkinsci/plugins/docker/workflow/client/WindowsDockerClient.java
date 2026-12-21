@@ -20,14 +20,15 @@ import java.util.logging.Logger;
 
 public class WindowsDockerClient extends DockerClient {
     private static final Logger LOGGER = Logger.getLogger(WindowsDockerClient.class.getName());
-
     private final Launcher launcher;
     private final Node node;
+    private final WindowsEnvFile envFile;
 
     public WindowsDockerClient(@NonNull Launcher launcher, @CheckForNull Node node, @CheckForNull String toolName) {
         super(launcher, node, toolName);
         this.launcher = launcher;
         this.node = node;
+        this.envFile = new WindowsEnvFile(launcher, this);
     }
 
     @Override
@@ -46,7 +47,7 @@ public class WindowsDockerClient extends DockerClient {
         }
         List<String> environment = new ArrayList<>();
         containerEnv.forEach((name, value) -> environment.add(name + "=" + value));
-        WindowsEnvFile.Prepared envFile = WindowsEnvFile.prepare(launcher, environment, options);
+        WindowsEnvFile.Prepared envFile = this.envFile.prepare(environment, options);
         LaunchResult result;
         try {
             envFile.addArguments(argb);
@@ -74,11 +75,12 @@ public class WindowsDockerClient extends DockerClient {
         }
         WindowsEnvFile.Prepared envFile;
         try {
-            envFile = WindowsEnvFile.prepare(launcher, environment, List.of());
+            envFile = this.envFile.prepare(environment, List.of());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IOException("Interrupted while preparing the Docker environment.", e);
         }
+
         Proc proc = null;
         try {
             ArgumentListBuilder envArgs = new ArgumentListBuilder();

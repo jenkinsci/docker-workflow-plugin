@@ -16,6 +16,7 @@ import hudson.Proc;
 import hudson.model.TaskListener;
 import hudson.os.WindowsUtil;
 import hudson.util.StreamTaskListener;
+import hudson.util.VersionNumber;
 import org.jvnet.hudson.test.Issue;
 import java.io.IOException;
 import java.io.ByteArrayOutputStream;
@@ -72,11 +73,18 @@ class WindowsDockerClientTest {
                 .pwd(cwd).stdout(stdout).quiet(true);
         String env = "MULTILINE=first\nsecond";
 
-        assertSame(process, new WindowsDockerClient(launcher, null, null)
-                .exec(starter, "custom-docker", "container", "workspace", true, true, List.of(env)));
+        WindowsDockerClient client = new WindowsDockerClient(launcher, null, null) {
+            @Override public VersionNumber version() {
+                return new VersionNumber("19.03.15");
+            }
+        };
+        assertSame(process, client.exec(starter, "custom-docker", "container", "workspace", true, true,
+                List.of("SAFE=value", env)));
         assertEquals(List.of("custom-docker", "exec", "--workdir", WindowsUtil.quoteArgument(cwd.getRemote()),
-                "-e", WindowsUtil.quoteArgument(env), "container", "cmd", "/c", "call", "\"batch path.bat\"", "secret"), starter.cmds());
-        assertArrayEquals(new boolean[] {false, false, false, false, false, true, false, false, false, false, false, true},
+                "-e", WindowsUtil.quoteArgument("SAFE=value"), "-e", WindowsUtil.quoteArgument(env),
+                "container", "cmd", "/c", "call", "\"batch path.bat\"", "secret"), starter.cmds());
+        assertArrayEquals(new boolean[] {false, false, false, false, false, true, false, true, false, false,
+                false, false, false, true},
                 starter.masks());
         assertEquals("workspace", starter.pwd().getRemote());
         assertSame(stdout, starter.stdout());
@@ -103,7 +111,11 @@ class WindowsDockerClientTest {
                 return process;
             }
         };
-        WindowsDockerClient client = new WindowsDockerClient(launcher, null, null);
+        WindowsDockerClient client = new WindowsDockerClient(launcher, null, null) {
+            @Override public VersionNumber version() {
+                return new VersionNumber("27.0.0");
+            }
+        };
         try {
             client.run(new EnvVars(), "example.invalid/image", null, null, Map.of(), List.of(),
                     new EnvVars("VALUE", "test"), "user", "cmd.exe");
@@ -222,5 +234,39 @@ class WindowsDockerClientTest {
         assertEquals(Arrays.asList("-w", "C:/other", "img", "cmd.exe"),
             launched.subList(image - 2, launched.size()));
         assertTrue(launched.indexOf("C:/ws") < image - 2);
+    }
+
+    @Test
+    void oldDockerCliFallsBackToMaskedInlineEnvironment() throws Exception {
+        List<String> launched = new ArrayList<>();
+        AtomicReference<boolean[]> masks = new AtomicReference<>();
+        Launcher launcher = new Launcher.DummyLauncher(StreamTaskListener.fromStderr()) {
+            @Override public Proc launch(ProcStarter starter) throws IOException {
+                launched.addAll(starter.cmds());
+                masks.set(starter.masks().clone());
+                starter.stdout().write("container-id".getBytes(StandardCharsets.UTF_8));
+                return new Proc() {
+                    @Override public boolean isAlive() { return false; }
+                    @Override public void kill() {}
+                    @Override public int join() { return 0; }
+                    @Override public InputStream getStdout() { return null; }
+                    @Override public InputStream getStderr() { return null; }
+                    @Override public OutputStream getStdin() { return null; }
+                };
+            }
+        };
+        WindowsDockerClient client = new WindowsDockerClient(launcher, null, null) {
+            @Override public VersionNumber version() {
+                return new VersionNumber("19.03.15");
+            }
+        };
+
+        assertEquals("container-id", client.run(new EnvVars(), "img", null, null,
+                Collections.emptyMap(), Collections.emptyList(), new EnvVars("SECRET", "value"), "", "cmd.exe"));
+        assertFalse(launched.contains("--env-file"));
+        int secret = launched.indexOf("SECRET=value");
+        assertTrue(secret > 0);
+        assertEquals("-e", launched.get(secret - 1));
+        assertTrue(masks.get()[secret], "environment value should remain masked");
     }
 }
