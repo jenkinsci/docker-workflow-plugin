@@ -36,6 +36,14 @@ The above is a complete Pipeline script. `inside` will:
 6. At the end of the block, stop the container and discard any storage it consumed.
 7. Record the fact that the build used the specified image. This unlocks features in other Jenkins plugins: you can track all projects using an image, or configure this project to be triggered automatically when an updated image is pushed to the Docker registry. If you use the Docker Traceability plugin, you will be also able to see a history of the image deployments on Docker servers.
 
+On Windows agents, Docker Pipeline uses a temporary Docker CLI environment file to keep build environment values off the `docker run` and `docker exec` command lines when possible. This requires Docker CLI 20.10.0 or newer; older or unrecognized versions retain inline environment arguments. Values that cannot be represented without changes (such as multiline values) also stay inline. If the private file cannot be created, Docker Pipeline falls back to inline arguments; a command with too much inline data can still exceed the Windows command-line limit.
+
+Entries also stay inline when their names are duplicated (ignoring case) or conflict with a supplied inline `-e` or `--env` option, preserving the existing precedence. If the supplied `docker run` options cannot be inspected reliably, all entries stay inline.
+
+The plaintext file is named `env` and is created in a new `jenkins-docker-env-*` directory under the agent JVM's `java.io.tmpdir`, not Jenkins's workspace `@tmp`. Java generates a unique suffix for each directory. The Docker CLI reads the file on the agent, so keep the agent's temporary directory private and outside any container mount. The plugin checks the Windows permissions before writing values, but those permissions do not isolate builds running under the same account.
+
+The plugin normally removes the file after the Docker CLI exits. If it cannot confirm exit or delete the file, check the agent's temporary directory for leftover `jenkins-docker-env-*` directories and remove them only after confirming the associated Docker CLI has stopped.
+
 > **TIP:**
 > If you are running a tool like Maven which has a large download cache, running each build inside its own image will mean that a large quantity of data is downloaded from the network on every build, which is usually undesirable. The easiest way to avoid this is to redirect the cache to the agent workspace, so that if you run another build on the same agent, it will run much more quickly. In the case of Maven:
 >

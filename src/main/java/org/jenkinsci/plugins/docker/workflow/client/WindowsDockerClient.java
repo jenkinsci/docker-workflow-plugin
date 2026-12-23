@@ -6,6 +6,7 @@ import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.EnvVars;
 import hudson.FilePath;
 import hudson.Launcher;
+import hudson.Proc;
 import hudson.model.Node;
 import hudson.os.WindowsUtil;
 import hudson.util.ArgumentListBuilder;
@@ -19,19 +20,21 @@ import java.util.logging.Logger;
 
 public class WindowsDockerClient extends DockerClient {
     private static final Logger LOGGER = Logger.getLogger(WindowsDockerClient.class.getName());
-
     private final Launcher launcher;
     private final Node node;
+    private final WindowsEnvFile envFile;
 
     public WindowsDockerClient(@NonNull Launcher launcher, @CheckForNull Node node, @CheckForNull String toolName) {
         super(launcher, node, toolName);
         this.launcher = launcher;
         this.node = node;
+        this.envFile = new WindowsEnvFile(launcher, this);
     }
 
     @Override
     public String run(@NonNull EnvVars launchEnv, @NonNull String image, @CheckForNull String args, @CheckForNull String workdir, @NonNull Map<String, String> volumes, @NonNull Collection<String> volumesFromContainers, @NonNull EnvVars containerEnv, @NonNull String user, @NonNull String... command) throws IOException, InterruptedException {
         ArgumentListBuilder argb = new ArgumentListBuilder("docker", "run", "-d", "-t");
+        List<String> options = args == null ? Collections.emptyList() : new ArgumentListBuilder().addTokenized(args).toList();
 
         if (workdir != null) {
             argb.add("-w", workdir);
@@ -42,21 +45,90 @@ public class WindowsDockerClient extends DockerClient {
         for (String containerId : volumesFromContainers) {
             argb.add("--volumes-from", containerId);
         }
-        for (Map.Entry<String, String> variable : containerEnv.entrySet()) {
-            argb.add("-e");
-            argb.addMasked(WindowsUtil.quoteArgument(variable.getKey() + "=" + variable.getValue()));
+        List<String> environment = new ArrayList<>();
+        containerEnv.forEach((name, value) -> environment.add(name + "=" + value));
+        WindowsEnvFile.Prepared envFile = this.envFile.prepare(environment, options);
+        LaunchResult result;
+        try {
+            envFile.addArguments(argb);
+            // Last, so that user options can override the options above, e.g. -w or -e.
+            argb.add(options);
+            argb.add(image).add(command);
+            result = launch(launchEnv, false, null, argb);
+        } catch (IOException e) {
+            throw envFile.sanitizeLaunchFailure(e);
+        } finally {
+            envFile.finishLaunch(null);
         }
-        // Last, so that they can override the options above, e.g. -w or -e.
-        if (args != null) {
-            argb.addTokenized(args);
-        }
-        argb.add(image).add(command);
-
-        LaunchResult result = launch(launchEnv, false, null, argb);
         if (result.getStatus() == 0) {
             return result.getOut();
+        }
+        throw new IOException(String.format("Failed to run image '%s'. Error: %s", image,
+                envFile.sanitizeDiagnostic(result.getErr())));
+    }
+
+    @Override
+    public Proc exec(Launcher.ProcStarter starter, String executable, String container, @CheckForNull String workspace,
+                     boolean hasWorkdir, boolean hasEnv, Collection<String> environment) throws IOException {
+        if (!hasEnv) {
+            return super.exec(starter, executable, container, workspace, hasWorkdir, false, environment);
+        }
+        WindowsEnvFile.Prepared envFile;
+        try {
+            envFile = this.envFile.prepare(environment, List.of());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted while preparing the Docker environment.", e);
+        }
+
+        Proc proc = null;
+        try {
+            ArgumentListBuilder envArgs = new ArgumentListBuilder();
+            envFile.addArguments(envArgs);
+            proc = execWithEnvironment(starter, executable, container, workspace, hasWorkdir, true, envArgs);
+            return proc;
+        } catch (IOException e) {
+            throw envFile.sanitizeLaunchFailure(e);
+        } finally {
+            envFile.finishLaunch(proc);
+        }
+    }
+
+    @Override
+    protected String quoteExecArgument(String value) {
+        return WindowsUtil.quoteArgument(value);
+    }
+
+    @Override
+    protected void addExecCommand(ArgumentListBuilder args, Launcher.ProcStarter starter,
+                                  @CheckForNull String shellWorkdir) {
+        List<String> commands = starter.cmds();
+        boolean batch = commands.size() >= 3 && "cmd".equals(commands.get(0))
+                && "/c".equalsIgnoreCase(commands.get(1));
+        if (!batch && shellWorkdir == null) {
+            super.addExecCommand(args, starter, null);
+            return;
+        }
+        boolean[] masks = starter.masks();
+        int start = 0;
+        if (batch) {
+            for (; start < 2; start++) {
+                args.add(commands.get(start), masks != null && start < masks.length && masks[start]);
+            }
         } else {
-            throw new IOException(String.format("Failed to run image '%s'. Error: %s", image, result.getErr()));
+            args.add("cmd", "/c");
+        }
+        if (shellWorkdir != null) {
+            args.add("cd", "/d", "\"" + shellWorkdir + "\"", "&&");
+        }
+        if (batch) {
+            args.add("call");
+        }
+        // JENKINS-75102: Docker exec requires different escaping for Windows batch commands.
+        for (int i = start; i < commands.size(); i++) {
+            String command = commands.get(i);
+            args.add(batch ? command.replaceAll("\"\"(.*)\"\"", "\"$1\"") : command,
+                    masks != null && i < masks.length && masks[i]);
         }
     }
 
