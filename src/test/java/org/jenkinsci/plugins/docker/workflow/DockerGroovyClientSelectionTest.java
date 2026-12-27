@@ -127,22 +127,22 @@ class DockerGroovyClientSelectionTest {
 
         List<String> calls = readCalls(logFile);
         assertThat(calls, everyItem(startsWith(expected + " ")));
-        assertThat(calls, hasItem(containsString(" build -t \"myorg/app:1\" .")));
-        assertThat(calls, hasItem(containsString(" pull \"myorg/app:1\"")));
-        assertThat(calls, hasItem(containsString(" pull -q \"myorg/app:1\"")));
-        assertThat(calls, hasItem(containsString(" image inspect -f . \"myorg/app:1\"")));
-        assertThat(calls, hasItem(containsString(" tag \"myorg/app:1\" \"myorg/app:v2\"")));
-        assertThat(calls, hasItem(containsString(" push \"myorg/app:v2\"")));
-        assertThat(calls, hasItem(containsString(" rmi \"myorg/app:1\"")));
-        assertThat(calls, hasItem(containsString(" rmi -f \"myorg/app:1\"")));
+        assertThat(calls, hasItem(containsString(" build -t " + shellArg("myorg/app:1") + " .")));
+        assertThat(calls, hasItem(containsString(" pull " + shellArg("myorg/app:1"))));
+        assertThat(calls, hasItem(containsString(" pull -q " + shellArg("myorg/app:1"))));
+        assertThat(calls, hasItem(containsString(" image inspect -f . " + shellArg("myorg/app:1"))));
+        assertThat(calls, hasItem(containsString(" tag " + shellArg("myorg/app:1") + " " + shellArg("myorg/app:v2"))));
+        assertThat(calls, hasItem(containsString(" push " + shellArg("myorg/app:v2"))));
+        assertThat(calls, hasItem(containsString(" rmi " + shellArg("myorg/app:1"))));
+        assertThat(calls, hasItem(containsString(" rmi -f " + shellArg("myorg/app:1"))));
         assertThat(calls, hasItem(containsString(" run -d -p 8080:80 myorg/app:1 sleep 1")));
-        assertThat(calls, hasItem(containsString(" logs --tail 1 \"cid-" + expected + "-123\"")));
-        assertThat(calls, hasItem(containsString(" port \"cid-" + expected + "-123\" \"80\"")));
-        assertThat(calls, hasItem(containsString(" exec \"cid-" + expected + "-123\"")));
-        assertThat(calls, hasItem(containsString(" inspect --format \"{{.State.Status}}\" \"cid-" + expected + "-123\"")));
+        assertThat(calls, hasItem(containsString(" logs --tail 1 " + shellArg("cid-" + expected + "-123"))));
+        assertThat(calls, hasItem(containsString(" port " + shellArg("cid-" + expected + "-123") + " " + shellArg("80"))));
+        assertThat(calls, hasItem(containsString(" exec " + shellArg("cid-" + expected + "-123"))));
+        assertThat(calls, hasItem(containsString(" inspect --format " + shellArg("{{.State.Status}}") + " " + shellArg("cid-" + expected + "-123"))));
         // Both halves of the chained stop && rm command must use the selected client.
-        assertThat(calls, hasItem(containsString(" stop \"cid-" + expected + "-123\"")));
-        assertThat(calls, hasItem(containsString(" rm -f --volumes \"cid-" + expected + "-123\"")));
+        assertThat(calls, hasItem(containsString(" stop " + shellArg("cid-" + expected + "-123"))));
+        assertThat(calls, hasItem(containsString(" rm -f --volumes " + shellArg("cid-" + expected + "-123"))));
     }
 
     @Test
@@ -193,16 +193,16 @@ class DockerGroovyClientSelectionTest {
         List<String> calls = readCalls(logFile);
         // Every operation on the existing container (including finally stop && rm) must stay on podman.
         assertThat(calls, hasItem(startsWith("podman run -d busybox")));
-        assertThat(calls, hasItem(startsWith("podman exec \"cid-podman-123\"")));
-        assertThat(calls, hasItem(startsWith("podman logs \"cid-podman-123\"")));
-        assertThat(calls, hasItem(startsWith("podman port \"cid-podman-123\" \"80\"")));
-        assertThat(calls, hasItem(startsWith("podman inspect \"cid-podman-123\"")));
-        assertThat(calls, hasItem(startsWith("podman stop \"cid-podman-123\"")));
-        assertThat(calls, hasItem(startsWith("podman rm -f --volumes \"cid-podman-123\"")));
+        assertThat(calls, hasItem(startsWith("podman exec " + shellArg("cid-podman-123"))));
+        assertThat(calls, hasItem(startsWith("podman logs " + shellArg("cid-podman-123"))));
+        assertThat(calls, hasItem(startsWith("podman port " + shellArg("cid-podman-123") + " " + shellArg("80"))));
+        assertThat(calls, hasItem(startsWith("podman inspect " + shellArg("cid-podman-123"))));
+        assertThat(calls, hasItem(startsWith("podman stop " + shellArg("cid-podman-123"))));
+        assertThat(calls, hasItem(startsWith("podman rm -f --volumes " + shellArg("cid-podman-123"))));
         assertThat(calls, not(hasItem(startsWith("docker stop "))));
         assertThat(calls, not(hasItem(startsWith("docker rm "))));
         // A new independent operation after withRun uses the newly configured docker client.
-        assertThat(calls, hasItem(startsWith("docker pull \"busybox\"")));
+        assertThat(calls, hasItem(startsWith("docker pull " + shellArg("busybox"))));
     }
 
     @Test
@@ -256,11 +256,11 @@ class DockerGroovyClientSelectionTest {
 
         List<String> calls = readCalls(logFile);
         assertEquals(5, calls.size(), calls.toString());
-        assertThat(calls.get(0), startsWith("nerdctl pull \"before\""));
-        assertThat(calls.get(1), startsWith("docker pull \"in-outer\""));
-        assertThat(calls.get(2), startsWith("docker pull \"in-inner\""));
-        assertThat(calls.get(3), startsWith("docker pull \"back-in-outer\""));
-        assertThat(calls.get(4), startsWith("nerdctl pull \"after\""));
+        assertThat(calls.get(0), startsWith("nerdctl pull " + shellArg("before")));
+        assertThat(calls.get(1), startsWith("docker pull " + shellArg("in-outer")));
+        assertThat(calls.get(2), startsWith("docker pull " + shellArg("in-inner")));
+        assertThat(calls.get(3), startsWith("docker pull " + shellArg("back-in-outer")));
+        assertThat(calls.get(4), startsWith("nerdctl pull " + shellArg("after")));
     }
 
     @Test
@@ -344,6 +344,14 @@ class DockerGroovyClientSelectionTest {
                 .map(String::trim)
                 .filter(s -> !s.isEmpty())
                 .collect(Collectors.toList());
+    }
+
+    /**
+     * POSIX shells strip outer quotes before invoking an executable, whereas Windows {@code cmd.exe}
+     * passes literal double quotes through {@code %*}.
+     */
+    private static String shellArg(String value) {
+        return Functions.isWindows() ? "\"" + value + "\"" : value;
     }
 
     private static String escapeGroovy(String value) {

@@ -268,7 +268,9 @@ class RegistryEndpointStepTest {
                             "}", true));
             WorkflowRun b = r.buildAndAssertSuccess(p);
             r.assertLogContains(toolBin.getAbsolutePath() + "/podman", b);
-            r.assertLogContains("login -u me -p ******** https://my-reg:1234", b);
+            // docker-commons strips the URL scheme when the executable ends with "podman" (RegistryKeyMaterialFactory#registry).
+            r.assertLogContains("login -u me -p ******** my-reg:1234", b);
+            r.assertLogNotContains("https://my-reg:1234", b);
             r.assertLogNotContains("docker login", b);
             r.assertLogNotContains("s3cr3t", b);
         });
@@ -299,7 +301,9 @@ class RegistryEndpointStepTest {
                             "}", true));
             WorkflowRun b = r.buildAndAssertSuccess(p);
             r.assertLogContains(toolBin.getAbsolutePath() + "/podman", b);
-            r.assertLogContains("login -u me -p ******** https://my-reg:1234", b);
+            // docker-commons strips the URL scheme when the executable ends with "podman" (RegistryKeyMaterialFactory#registry).
+            r.assertLogContains("login -u me -p ******** my-reg:1234", b);
+            r.assertLogNotContains("https://my-reg:1234", b);
             r.assertLogNotContains("docker login", b);
             r.assertLogNotContains("s3cr3t", b);
         });
