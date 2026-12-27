@@ -64,7 +64,8 @@ class DockerPipelineFromDockerfileScript extends AbstractDockerPipelineScript<Do
             def additionalBuildArgs = describable.getAdditionalBuildArgs() ? " ${describable.additionalBuildArgs}" : ""
             def hash = Utils.stringToSHA1("${runWrapper.fullProjectName}\n${script.readFile("${dockerfilePath}")}\n${additionalBuildArgs}")
             def imgName = "${hash}"
-            def commandLine = "docker build -t ${imgName}${additionalBuildArgs} -f \"${dockerfilePath}\" \"${describable.getActualDir()}\""
+            def client = DeclarativeDockerUtils.getClientExecutable(script.env.DOCKER_TOOL_NAME)
+            def commandLine = "${client} build -t ${imgName}${additionalBuildArgs} -f \"${dockerfilePath}\" \"${describable.getActualDir()}\""
             if (isUnix)
                 script.sh commandLine
             else

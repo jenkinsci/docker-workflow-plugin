@@ -27,8 +27,10 @@ package org.jenkinsci.plugins.docker.workflow.declarative;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import edu.umd.cs.findbugs.annotations.Nullable;
+import hudson.Util;
 import hudson.model.Run;
 
+import org.jenkinsci.plugins.docker.workflow.client.ContainerClient;
 import org.jenkinsci.plugins.pipeline.modeldefinition.agent.impl.Label;
 import org.jenkinsci.plugins.pipeline.modeldefinition.withscript.WithScriptScript;
 import org.jenkinsci.plugins.scriptsecurity.sandbox.whitelists.Whitelisted;
@@ -151,6 +153,20 @@ public class DeclarativeDockerUtils {
     @Whitelisted
     public static String getRegistryCredentialsId() {
         return getRegistryCredentialsId(null);
+    }
+
+    /**
+     * Returns the allowlisted container client executable name ({@code docker}, {@code podman}, or {@code nerdctl})
+     * for Groovy Pipeline scripts. When {@code toolName} is non-blank, {@code docker} is returned to preserve
+     * {@code docker.withTool(...)} and named {@code DockerTool} precedence.
+     */
+    @Whitelisted
+    @NonNull
+    public static String getClientExecutable(@CheckForNull String toolName) {
+        if (Util.fixEmptyAndTrim(toolName) != null) {
+            return ContainerClient.DOCKER.getExecutable();
+        }
+        return GlobalConfig.currentContainerClient().getExecutable();
     }
 
     @Whitelisted
