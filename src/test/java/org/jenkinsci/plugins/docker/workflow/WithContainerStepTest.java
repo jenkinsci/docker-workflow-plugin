@@ -661,7 +661,6 @@ class WithContainerStepTest {
             j.assertLogContains("ran OK", b);
         });
     }
-
     @Issue("JENKINS-74912")
     @Test
     void windowsRunningWindowsContainerAlternateDriveWorkspace() throws Throwable {
