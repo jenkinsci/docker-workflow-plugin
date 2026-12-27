@@ -1,0 +1,16 @@
+<p>
+    Selects the container client executable to use: <strong>Docker</strong> (<code>docker</code>),
+    <strong>Podman</strong> (<code>podman</code>), or <strong>nerdctl</strong> (<code>nerdctl</code>).
+    Defaults to <strong>Docker</strong>.
+</p>
+<p>
+    The selected client must already be installed and available on the agent's <code>PATH</code>;
+    selecting it here does not install it. An explicitly configured named Docker tool installation
+    (<code>toolName</code> or <code>docker.withTool(...)</code>) takes precedence over this setting and
+    continues to use Docker.
+</p>
+<p>
+    Compatibility note: while this setting selects the executable and avoids applying Docker-specific
+    version thresholds to <code>nerdctl</code>, some client-specific CLI flags or behaviors may still differ
+    from Docker.
+</p>

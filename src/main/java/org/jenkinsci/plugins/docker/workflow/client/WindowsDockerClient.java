@@ -24,14 +24,18 @@ public class WindowsDockerClient extends DockerClient {
     private final Node node;
 
     public WindowsDockerClient(@NonNull Launcher launcher, @CheckForNull Node node, @CheckForNull String toolName) {
-        super(launcher, node, toolName);
+        this(launcher, node, toolName, ContainerClient.DOCKER);
+    }
+
+    public WindowsDockerClient(@NonNull Launcher launcher, @CheckForNull Node node, @CheckForNull String toolName, @CheckForNull ContainerClient containerClient) {
+        super(launcher, node, toolName, containerClient);
         this.launcher = launcher;
         this.node = node;
     }
 
     @Override
     public String run(@NonNull EnvVars launchEnv, @NonNull String image, @CheckForNull String args, @CheckForNull String workdir, @NonNull Map<String, String> volumes, @NonNull Collection<String> volumesFromContainers, @NonNull EnvVars containerEnv, @NonNull String user, @NonNull String... command) throws IOException, InterruptedException {
-        ArgumentListBuilder argb = new ArgumentListBuilder("docker", "run", "-d", "-t");
+        ArgumentListBuilder argb = new ArgumentListBuilder(resolveExecutable(launchEnv), "run", "-d", "-t");
 
         if (workdir != null) {
             argb.add("-w", workdir);
@@ -62,7 +66,7 @@ public class WindowsDockerClient extends DockerClient {
 
     @Override
     public List<String> listProcess(@NonNull EnvVars launchEnv, @NonNull String containerId) throws IOException, InterruptedException {
-        LaunchResult result = launch(launchEnv, false, null, "docker", "top", containerId);
+        LaunchResult result = launch(launchEnv, false, null, resolveExecutable(launchEnv), "top", containerId);
         if (result.getStatus() != 0) {
             throw new IOException(String.format("Failed to run top '%s'. Error: %s", containerId, result.getErr()));
         }
@@ -96,7 +100,8 @@ public class WindowsDockerClient extends DockerClient {
         }
 
         String shortID = getComputerName.getOut().toLowerCase();
-        LaunchResult getLongIdResult = launch(new EnvVars(), true, null, "docker", "inspect", shortID, "--format={{.Id}}");
+        EnvVars env = new EnvVars();
+        LaunchResult getLongIdResult = launch(env, true, null, resolveExecutable(env), "inspect", shortID, "--format={{.Id}}");
         if(getLongIdResult.getStatus() != 0) {
             LOGGER.log(Level.INFO, "Running inside of a container but cannot determine container ID from current environment.");
             return Optional.absent();

@@ -69,7 +69,7 @@ The full guide, including what `inside` expects from an image, Windows container
 ## Requirements
 
 - Jenkins 2.541.3 or newer.
-- A Docker CLI on the agent that runs the steps, talking to a Docker daemon (local or remote via `DOCKER_HOST` / `withServer`). Podman with its Docker-compatible CLI is detected too.
+- A Docker CLI on the agent that runs the steps, talking to a Docker daemon (local or remote via `DOCKER_HOST` / `withServer`). Podman with its Docker-compatible CLI is detected too. You can also choose `docker` (default), `podman`, or `nerdctl` under **Manage Jenkins > System > Declarative Pipeline (Docker) > Container client**; the selected client must already be installed on the agent's `PATH`, named Docker tool installations (`toolName` / `docker.withTool`) take precedence, and client-specific CLI differences may still apply.
 - `inside` and the Declarative `docker` agent work on Linux agents and on Windows agents with Windows containers.
 - On Linux, `inside` keeps the container running with `cat`. For an image without `cat`, set the `DEFAULT_DOCKER_COMMAND` environment variable on the agent to another command that waits forever, e.g. `sleep infinity`.
 
