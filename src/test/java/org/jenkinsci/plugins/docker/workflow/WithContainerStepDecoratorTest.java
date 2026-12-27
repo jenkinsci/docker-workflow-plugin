@@ -5,10 +5,14 @@ import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mockStatic;
 
+import hudson.AbortException;
 import hudson.EnvVars;
 import hudson.FilePath;
 import hudson.Launcher;
@@ -16,6 +20,7 @@ import hudson.Proc;
 import hudson.remoting.VirtualChannel;
 import hudson.util.StreamTaskListener;
 import hudson.util.VersionNumber;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -229,6 +234,48 @@ class WithContainerStepDecoratorTest {
         assertEquals(List.of("podman", "exec", "c1", "kill", "42"), cmds.get(1));
         assertEquals(List.of("podman", "stop", "-t", "1", "c1"), cmds.get(2));
         assertEquals(List.of("podman", "rm", "-f", "--volumes", "c1"), cmds.get(3));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "1.7.7",
+            "1.10.0",
+            "2.0.0"
+    })
+    void nerdctlBypassesDockerVersionThresholdsAndUsesEnvAndWorkdir(String version) throws Exception {
+        VersionNumber vn = new VersionNumber(version);
+        ByteArrayOutputStream log = new ByteArrayOutputStream();
+        StreamTaskListener listener = new StreamTaskListener(log, StandardCharsets.UTF_8);
+
+        WithContainerStep.checkDockerVersion(vn, true, listener, ContainerClient.NERDCTL, null);
+        WithContainerStep.checkDockerVersion(vn, false, listener, ContainerClient.NERDCTL, null);
+        WithContainerStep.checkDockerVersion(vn, false, listener, ContainerClient.NERDCTL, "   ");
+        assertEquals("", log.toString(StandardCharsets.UTF_8));
+
+        Launched l = launchWithClient(vn, false, true, WS, DIR, List.of("pwd"), new EnvVars(), null, ContainerClient.NERDCTL);
+        assertEquals(List.of("nerdctl", "exec", "--workdir", DIR, "c1", "pwd"), withoutEnv(l.cmds));
+        assertThat(l.cmds, hasItem("--env"));
+    }
+
+    @Test
+    void dockerVersionChecksStillApplyForDockerAndNamedToolWithNerdctl() throws Exception {
+        ByteArrayOutputStream log = new ByteArrayOutputStream();
+        StreamTaskListener listener = new StreamTaskListener(log, StandardCharsets.UTF_8);
+
+        WithContainerStep.checkDockerVersion(new VersionNumber("1.7.7"), true, listener, ContainerClient.DOCKER, null);
+        assertThat(log.toString(StandardCharsets.UTF_8), org.hamcrest.Matchers.containsString("less than v1.8"));
+
+        assertThrows(AbortException.class,
+                () -> WithContainerStep.checkDockerVersion(new VersionNumber("1.10.0"), false, listener, ContainerClient.DOCKER, null));
+        // Named DockerTool overrides NERDCTL, so Docker's version threshold still applies.
+        assertThrows(AbortException.class,
+                () -> WithContainerStep.checkDockerVersion(new VersionNumber("1.10.0"), false, listener, ContainerClient.NERDCTL, "named-docker"));
+
+        assertTrue(WithContainerStep.isNerdctl(ContainerClient.NERDCTL, null));
+        assertTrue(WithContainerStep.isNerdctl(ContainerClient.NERDCTL, "   "));
+        assertFalse(WithContainerStep.isNerdctl(ContainerClient.NERDCTL, "named-docker"));
+        assertFalse(WithContainerStep.isNerdctl(ContainerClient.DOCKER, null));
+        assertFalse(WithContainerStep.isNerdctl(ContainerClient.PODMAN, null));
     }
 
     private static final String WINDOWS_WS = "C:\\ws";

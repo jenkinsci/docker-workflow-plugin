@@ -228,6 +228,7 @@ class DockerGroovyClientSelectionTest {
                             + "    docker.image('before').pull()\n"
                             + "    docker.withTool('outer') {\n"
                             + "      echo 'tool=' + env.DOCKER_TOOL_NAME\n"
+                            // Re-prepend fakeBin because pre-existing Docker.withTool joins PATH with ':' on Windows.
                             + "      withEnv([\"PATH+FAKE=${fake}\"]) {\n"
                             + "        docker.image('in-outer').pull()\n"
                             + "      }\n"

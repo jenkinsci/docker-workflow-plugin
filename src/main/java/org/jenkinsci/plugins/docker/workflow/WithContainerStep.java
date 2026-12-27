@@ -172,6 +172,38 @@ public class WithContainerStep extends AbstractStepImpl {
         new DockerClient(launcher, node, toolName, containerClient).stop(launcherEnv, container);
     }
 
+    static boolean isNerdctl(@CheckForNull ContainerClient containerClient, @CheckForNull String toolName) {
+        return containerClient == ContainerClient.NERDCTL && Util.fixEmptyAndTrim(toolName) == null;
+    }
+
+    /**
+     * Checks Docker's minimum version thresholds unless an explicit {@code nerdctl} client is active
+     * (without a named {@code DockerTool}), because {@code nerdctl} numbers its own versions independently.
+     */
+    static void checkDockerVersion(
+            @CheckForNull VersionNumber dockerVersion,
+            boolean isUnix,
+            @NonNull TaskListener listener,
+            @CheckForNull ContainerClient containerClient,
+            @CheckForNull String toolName) throws AbortException {
+        if (isNerdctl(containerClient, toolName)) {
+            return;
+        }
+        if (dockerVersion != null) {
+            if (dockerVersion.isOlderThan(new VersionNumber("1.7"))) {
+                throw new AbortException("The docker version is less than v1.7. Pipeline functions requiring 'docker exec' (e.g. 'docker.inside') or SELinux labeling will not work.");
+            } else if (dockerVersion.isOlderThan(new VersionNumber("1.8"))) {
+                listener.error("The docker version is less than v1.8. Running a 'docker.inside' from inside a container will not work.");
+            } else if (dockerVersion.isOlderThan(new VersionNumber("1.13"))) {
+                if (!isUnix) {
+                    throw new AbortException("The docker version is less than v1.13. Running a 'docker.inside' from inside a Windows container will not work.");
+                }
+            }
+        } else {
+            listener.error("Failed to parse docker version. Please note there is a minimum docker version requirement of v1.7.");
+        }
+    }
+
     private static String workspaceSeparator() {
         return System.getProperty(WorkspaceList.class.getName(), "@");
     }
@@ -240,18 +272,7 @@ public class WithContainerStep extends AbstractStepImpl {
                 : new WindowsDockerClient(launcher, node, toolName, containerClient);
 
             VersionNumber dockerVersion = dockerClient.version(env);
-            if (dockerVersion != null) {
-                if (dockerVersion.isOlderThan(new VersionNumber("1.7"))) {
-                    throw new AbortException("The docker version is less than v1.7. Pipeline functions requiring 'docker exec' (e.g. 'docker.inside') or SELinux labeling will not work.");
-                } else if (dockerVersion.isOlderThan(new VersionNumber("1.8"))) {
-                    listener.error("The docker version is less than v1.8. Running a 'docker.inside' from inside a container will not work.");
-                } else if (dockerVersion.isOlderThan(new VersionNumber("1.13"))) {
-                    if (!launcher.isUnix())
-                        throw new AbortException("The docker version is less than v1.13. Running a 'docker.inside' from inside a Windows container will not work.");
-                }
-            } else {
-                listener.error("Failed to parse docker version. Please note there is a minimum docker version requirement of v1.7.");
-            }
+            checkDockerVersion(dockerVersion, launcher.isUnix(), listener, containerClient, toolName);
 
             FilePath tempDir = tempDir(workspace);
             tempDir.mkdirs();
@@ -439,6 +460,9 @@ public class WithContainerStep extends AbstractStepImpl {
             if (podman) { // dockerVersion is podman's own: exec has --env since its first release, --workdir since 1.0.0
                 this.hasEnv = true;
                 this.hasWorkdir = dockerVersion != null && dockerVersion.compareTo(new VersionNumber("1.0.0")) >= 0;
+            } else if (isNerdctl(containerClient, toolName)) { // nerdctl numbers its own versions; exec supports --env and --workdir
+                this.hasEnv = true;
+                this.hasWorkdir = true;
             } else {
                 this.hasEnv = dockerVersion != null && dockerVersion.compareTo(new VersionNumber("1.13.0")) >= 0;
                 this.hasWorkdir = dockerVersion != null && dockerVersion.compareTo(new VersionNumber("17.12")) >= 0;
