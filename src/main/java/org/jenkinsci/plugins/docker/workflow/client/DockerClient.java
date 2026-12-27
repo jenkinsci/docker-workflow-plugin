@@ -61,7 +61,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.jenkinsci.plugins.docker.commons.fingerprint.ContainerRecord;
-import org.jenkinsci.plugins.docker.commons.tools.DockerTool;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 
@@ -95,6 +94,7 @@ public class DockerClient {
     private final Launcher launcher;
     private final @CheckForNull Node node;
     private final @CheckForNull String toolName;
+    private final @NonNull ContainerClient containerClient;
 
     /**
      * The command that keeps a Unix container alive while steps run in it: {@code defaultCmd} unless the agent sets
@@ -116,9 +116,18 @@ public class DockerClient {
     }
 
     public DockerClient(@NonNull Launcher launcher, @CheckForNull Node node, @CheckForNull String toolName) {
+        this(launcher, node, toolName, ContainerClient.DOCKER);
+    }
+
+    public DockerClient(@NonNull Launcher launcher, @CheckForNull Node node, @CheckForNull String toolName, @CheckForNull ContainerClient containerClient) {
         this.launcher = launcher;
         this.node = node;
         this.toolName = toolName;
+        this.containerClient = containerClient != null ? containerClient : ContainerClient.DOCKER;
+    }
+
+    protected @NonNull String resolveExecutable(@NonNull EnvVars launchEnv) throws IOException, InterruptedException {
+        return ContainerClientExecutable.resolve(containerClient, toolName, node, launcher.getListener(), launchEnv);
     }
 
     /**
@@ -386,8 +395,8 @@ public class DockerClient {
         return launch(launchEnv, quiet, pwd, new ArgumentListBuilder(args));
     }
     private LaunchResult launch(@NonNull EnvVars launchEnv, boolean quiet, FilePath pwd, @NonNull ArgumentListBuilder args) throws IOException, InterruptedException {
-        // Prepend the docker command
-        args.prepend(DockerTool.getExecutable(toolName, node, launcher.getListener(), launchEnv));
+        // Prepend the resolved container client executable
+        args.prepend(resolveExecutable(launchEnv));
 
         if (LOGGER.isLoggable(Level.FINE)) {
             LOGGER.log(Level.FINE, "Executing docker command {0}", args.toString());

@@ -46,7 +46,8 @@ import net.sf.json.JSONObject;
 import org.jenkinsci.plugins.docker.commons.credentials.DockerRegistryEndpoint;
 import org.jenkinsci.plugins.docker.commons.credentials.KeyMaterial2;
 import org.jenkinsci.plugins.docker.commons.credentials.KeyMaterialFactory;
-import org.jenkinsci.plugins.docker.commons.tools.DockerTool;
+import org.jenkinsci.plugins.docker.workflow.client.ContainerClientExecutable;
+import org.jenkinsci.plugins.docker.workflow.declarative.GlobalConfig;
 import org.jenkinsci.plugins.structs.describable.CustomDescribableModel;
 import org.jenkinsci.plugins.structs.describable.UninstantiatedDescribable;
 import org.jenkinsci.plugins.workflow.steps.Step;
@@ -99,10 +100,15 @@ public class RegistryEndpointStep extends Step {
         @Override protected KeyMaterialFactory newKeyMaterialFactory() throws IOException, InterruptedException {
             TaskListener listener = getContext().get(TaskListener.class);
             EnvVars envVars = getContext().get(EnvVars.class);
-            String executable = DockerTool.getExecutable(step.toolName, getContext().get(Node.class), listener, envVars);
+            String executable = ContainerClientExecutable.resolve(
+                    GlobalConfig.currentContainerClient(),
+                    step.toolName,
+                    getContext().get(Node.class),
+                    listener,
+                    envVars);
             FilePath workspace = getContext().get(FilePath.class);
             Launcher launcher = getContext().get(Launcher.class);
-            if (step.toolName == null && launcher.isUnix()) {
+            if (Util.fixEmptyAndTrim(step.toolName) == null && launcher.isUnix()) {
                 // The agent looks up a bare command in its own PATH, not the build's, which is where tools { dockerTool 'x' } puts docker.
                 String onPath = findOnPath(workspace, envVars.get("PATH"), executable);
                 if (onPath != null) {

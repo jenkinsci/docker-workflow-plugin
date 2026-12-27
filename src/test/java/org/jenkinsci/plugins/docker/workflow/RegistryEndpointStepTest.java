@@ -58,6 +58,8 @@ import jenkins.security.QueueItemAuthenticatorConfiguration;
 import net.sf.json.JSONObject;
 import org.apache.commons.text.StringEscapeUtils;
 import org.jenkinsci.plugins.docker.commons.credentials.DockerRegistryEndpoint;
+import org.jenkinsci.plugins.docker.workflow.client.ContainerClient;
+import org.jenkinsci.plugins.docker.workflow.declarative.GlobalConfig;
 import org.jenkinsci.plugins.structs.describable.DescribableModel;
 import org.jenkinsci.plugins.workflow.cps.CpsFlowDefinition;
 import org.jenkinsci.plugins.workflow.cps.SnippetizerTester;
@@ -237,6 +239,69 @@ class RegistryEndpointStepTest {
         // the launcher quotes the path when it has a space, so check the path and the arguments separately
         r.assertLogContains(toolBin.getAbsolutePath() + "/docker", b);
         r.assertLogContains("login -u me -p ******** https://my-reg:1234", b);
+        });
+    }
+
+    @Test
+    void usesConfiguredContainerClientForLogin() throws Throwable {
+        assumeNotWindows();
+
+        rr.then(r -> {
+            IdCredentials registryCredentials = new UsernamePasswordCredentialsImpl(CredentialsScope.GLOBAL, "registryCreds", null, "me", "s3cr3t");
+            CredentialsProvider.lookupStores(r.jenkins).iterator().next().addCredentials(Domain.global(), registryCredentials);
+            GlobalConfig.get().setContainerClient(ContainerClient.PODMAN);
+            GlobalConfig.get().save();
+            // Place a mock podman in a directory containing spaces to verify both absolute-path lookup and quoting handling.
+            File toolBin = new File(r.jenkins.getRootDir(), "podman tool/bin");
+            assertTrue(toolBin.mkdirs());
+            assertTrue(new File(toolBin, "podman").createNewFile());
+
+            WorkflowJob p = r.createProject(WorkflowJob.class, "prj");
+            p.setDefinition(new CpsFlowDefinition(
+                    "node {\n" +
+                            "  withEnv(['PATH+PODMAN=" + toolBin.getAbsolutePath() + "']) {\n" +
+                            "    mockDockerLogin {\n" +
+                            "      withDockerRegistry(url: 'https://my-reg:1234', credentialsId: 'registryCreds') {\n" +
+                            "      }\n" +
+                            "    }\n" +
+                            "  }\n" +
+                            "}", true));
+            WorkflowRun b = r.buildAndAssertSuccess(p);
+            r.assertLogContains(toolBin.getAbsolutePath() + "/podman", b);
+            r.assertLogContains("login -u me -p ******** https://my-reg:1234", b);
+            r.assertLogNotContains("docker login", b);
+            r.assertLogNotContains("s3cr3t", b);
+        });
+    }
+
+    @Test
+    void blankToolNameStillFindsSelectedClientOnBuildPath() throws Throwable {
+        assumeNotWindows();
+
+        rr.then(r -> {
+            IdCredentials registryCredentials = new UsernamePasswordCredentialsImpl(CredentialsScope.GLOBAL, "registryCreds", null, "me", "s3cr3t");
+            CredentialsProvider.lookupStores(r.jenkins).iterator().next().addCredentials(Domain.global(), registryCredentials);
+            GlobalConfig.get().setContainerClient(ContainerClient.PODMAN);
+            GlobalConfig.get().save();
+            File toolBin = new File(r.jenkins.getRootDir(), "podman blank tool/bin");
+            assertTrue(toolBin.mkdirs());
+            assertTrue(new File(toolBin, "podman").createNewFile());
+
+            WorkflowJob p = r.createProject(WorkflowJob.class, "prj");
+            p.setDefinition(new CpsFlowDefinition(
+                    "node {\n" +
+                            "  withEnv(['PATH+PODMAN=" + toolBin.getAbsolutePath() + "']) {\n" +
+                            "    mockDockerLogin {\n" +
+                            "      withDockerRegistry(url: 'https://my-reg:1234', credentialsId: 'registryCreds', toolName: '   ') {\n" +
+                            "      }\n" +
+                            "    }\n" +
+                            "  }\n" +
+                            "}", true));
+            WorkflowRun b = r.buildAndAssertSuccess(p);
+            r.assertLogContains(toolBin.getAbsolutePath() + "/podman", b);
+            r.assertLogContains("login -u me -p ******** https://my-reg:1234", b);
+            r.assertLogNotContains("docker login", b);
+            r.assertLogNotContains("s3cr3t", b);
         });
     }
 

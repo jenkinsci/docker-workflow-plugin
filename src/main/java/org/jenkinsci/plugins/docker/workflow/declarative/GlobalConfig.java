@@ -162,6 +162,15 @@ public class GlobalConfig extends GlobalConfiguration {
         return ExtensionList.lookup(GlobalConfiguration.class).get(GlobalConfig.class);
     }
 
+    /**
+     * Returns the globally configured container client, or {@link ContainerClient#DOCKER} when unavailable.
+     */
+    @NonNull
+    public static ContainerClient currentContainerClient() {
+        GlobalConfig config = get();
+        return config != null ? config.getContainerClient() : ContainerClient.DOCKER;
+    }
+
     @Extension(ordinal = -10000) //Last one to be asked
     public static final class GlobalConfigDockerPropertiesProvider extends DockerPropertiesProvider {
         @Inject

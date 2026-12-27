@@ -53,10 +53,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import org.jenkinsci.plugins.docker.commons.tools.DockerTool;
+import org.jenkinsci.plugins.docker.workflow.client.ContainerClient;
+import org.jenkinsci.plugins.docker.workflow.client.ContainerClientExecutable;
 import org.jenkinsci.plugins.docker.workflow.client.DockerClient;
 import org.jenkinsci.plugins.docker.workflow.client.WindowsDockerClient;
 import org.jenkinsci.plugins.docker.workflow.declarative.DeclarativeDockerUtils;
+import org.jenkinsci.plugins.docker.workflow.declarative.GlobalConfig;
 import org.jenkinsci.plugins.workflow.steps.AbstractStepDescriptorImpl;
 import org.jenkinsci.plugins.workflow.steps.AbstractStepExecutionImpl;
 import org.jenkinsci.plugins.workflow.steps.AbstractStepImpl;
@@ -166,8 +168,8 @@ public class WithContainerStep extends AbstractStepImpl {
         this.toolName = Util.fixEmpty(toolName);
     }
 
-    private static void destroy(String container, @NonNull Launcher launcher, Node node, EnvVars launcherEnv, String toolName) throws Exception {
-        new DockerClient(launcher, node, toolName).stop(launcherEnv, container);
+    static void destroy(String container, @NonNull Launcher launcher, Node node, EnvVars launcherEnv, String toolName, @CheckForNull ContainerClient containerClient) throws Exception { // package-private for WithContainerStepDecoratorTest
+        new DockerClient(launcher, node, toolName, containerClient).stop(launcherEnv, container);
     }
 
     private static String workspaceSeparator() {
@@ -213,6 +215,8 @@ public class WithContainerStep extends AbstractStepImpl {
         @StepContextParameter private transient Run run;
         private String container;
         private String toolName;
+        /** Null when resuming a build serialized before client selection existed. */
+        private @CheckForNull ContainerClient containerClient;
 
         public Execution() {
         }
@@ -230,9 +234,10 @@ public class WithContainerStep extends AbstractStepImpl {
             workspace.mkdirs(); // otherwise it may be owned by root when created for -v
             String ws = getPath(workspace);
             toolName = step.toolName;
+            containerClient = GlobalConfig.currentContainerClient();
             DockerClient dockerClient = launcher.isUnix()
-                ? new DockerClient(launcher, node, toolName)
-                : new WindowsDockerClient(launcher, node, toolName);
+                ? new DockerClient(launcher, node, toolName, containerClient)
+                : new WindowsDockerClient(launcher, node, toolName, containerClient);
 
             VersionNumber dockerVersion = dockerClient.version(env);
             if (dockerVersion != null) {
@@ -342,8 +347,8 @@ public class WithContainerStep extends AbstractStepImpl {
 
             ImageAction.add(step.image, run);
             getContext().newBodyInvoker().
-                    withContext(BodyInvoker.mergeLauncherDecorators(getContext().get(LauncherDecorator.class), new Decorator(container, envHost, ws, toolName, dockerVersion, dockerClient.isPodman(env), dockerClientEnv(env), execUser))).
-                    withCallback(new Callback(container, toolName)).
+                    withContext(BodyInvoker.mergeLauncherDecorators(getContext().get(LauncherDecorator.class), new Decorator(container, envHost, ws, toolName, dockerVersion, dockerClient.isPodman(env), dockerClientEnv(env), execUser, containerClient))).
+                    withCallback(new Callback(container, toolName, containerClient)).
                     start();
             return false;
         }
@@ -389,7 +394,7 @@ public class WithContainerStep extends AbstractStepImpl {
         @Override public void stop(@NonNull Throwable cause) throws Exception {
             if (container != null) {
                 LOGGER.log(Level.FINE, "stopping container " + container, cause);
-                destroy(container, launcher, getContext().get(Node.class), env, toolName);
+                destroy(container, launcher, getContext().get(Node.class), env, toolName, containerClient);
             }
         }
 
@@ -408,6 +413,8 @@ public class WithContainerStep extends AbstractStepImpl {
         private final @CheckForNull String[] dockerEnv;
         /** The {@code uid:gid} steps are run as through {@code docker exec --user}; null or empty to leave it to the container. */
         private final @CheckForNull String user;
+        /** Null when loading an old serialized Decorator. */
+        private final @CheckForNull ContainerClient containerClient;
 
         Decorator(String container, EnvVars envHost, String ws, @CheckForNull String toolName, VersionNumber dockerVersion, boolean podman) {
             this(container, envHost, ws, toolName, dockerVersion, podman, new EnvVars());
@@ -418,8 +425,13 @@ public class WithContainerStep extends AbstractStepImpl {
         }
 
         Decorator(String container, EnvVars envHost, String ws, @CheckForNull String toolName, VersionNumber dockerVersion, boolean podman, EnvVars dockerEnv, @CheckForNull String user) {
+            this(container, envHost, ws, toolName, dockerVersion, podman, dockerEnv, user, ContainerClient.DOCKER);
+        }
+
+        Decorator(String container, EnvVars envHost, String ws, @CheckForNull String toolName, VersionNumber dockerVersion, boolean podman, EnvVars dockerEnv, @CheckForNull String user, @CheckForNull ContainerClient containerClient) {
             this.container = container;
             this.user = user;
+            this.containerClient = containerClient;
             this.envHost = Util.mapToEnv(envHost);
             this.dockerEnv = Util.mapToEnv(dockerEnv);
             this.ws = ws;
@@ -706,7 +718,7 @@ public class WithContainerStep extends AbstractStepImpl {
                     for (String pair : envHost) {
                         env.addLine(pair);
                     }
-                    return DockerTool.getExecutable(toolName, node, getListener(), env);
+                    return ContainerClientExecutable.resolve(containerClient, toolName, node, getListener(), env);
                 }
             };
         }
@@ -718,16 +730,19 @@ public class WithContainerStep extends AbstractStepImpl {
         private static final long serialVersionUID = 1;
         private final String container;
         private final String toolName;
+        /** Null when resuming a build serialized before client selection existed. */
+        private final @CheckForNull ContainerClient containerClient;
 
-        Callback(String container, String toolName) {
+        Callback(String container, String toolName, @CheckForNull ContainerClient containerClient) {
             this.container = container;
             this.toolName = toolName;
+            this.containerClient = containerClient;
         }
 
         @Override protected void finished(StepContext context) throws Exception {
             Launcher launcher = context.get(Launcher.class);
             if (launcher != null) {
-                destroy(container, launcher, context.get(Node.class), context.get(EnvVars.class), toolName);
+                destroy(container, launcher, context.get(Node.class), context.get(EnvVars.class), toolName, containerClient);
             }
         }
 
