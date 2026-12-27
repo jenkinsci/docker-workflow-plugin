@@ -36,4 +36,7 @@ f.section(title:_("Declarative Pipeline (Docker)")) {
         f.textbox()
     }
     f.property(field: "registry")
+    f.entry(field: "containerClient", title:_("Container client")) {
+        f.select()
+    }
 }

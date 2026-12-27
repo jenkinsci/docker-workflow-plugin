@@ -26,11 +26,13 @@
 package org.jenkinsci.plugins.docker.workflow.declarative;
 
 import com.google.inject.Inject;
+import edu.umd.cs.findbugs.annotations.NonNull;
 import edu.umd.cs.findbugs.annotations.Nullable;
 import hudson.Extension;
 import hudson.ExtensionList;
 import hudson.Util;
 import hudson.model.Run;
+import hudson.util.ListBoxModel;
 import hudson.util.XStream2;
 import java.io.File;
 import java.io.IOException;
@@ -38,11 +40,13 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import jenkins.model.GlobalConfiguration;
 import jenkins.model.Jenkins;
+import net.sf.json.JSONNull;
 import net.sf.json.JSONObject;
 import org.apache.commons.io.FileUtils;
 
 import org.jenkinsci.Symbol;
 import org.jenkinsci.plugins.docker.commons.credentials.DockerRegistryEndpoint;
+import org.jenkinsci.plugins.docker.workflow.client.ContainerClient;
 import org.kohsuke.stapler.DataBoundSetter;
 import org.kohsuke.stapler.StaplerRequest2;
 
@@ -59,6 +63,7 @@ public class GlobalConfig extends GlobalConfiguration {
     private String dockerLabel;
     private String additionalRunArgs;
     private DockerRegistryEndpoint registry;
+    private ContainerClient containerClient;
 
     public GlobalConfig() {
         String oldId = "org.jenkinsci.plugins.pipeline.modeldefinition.config.GlobalConfig";
@@ -103,11 +108,54 @@ public class GlobalConfig extends GlobalConfiguration {
         this.registry = registry;
     }
 
+    /**
+     * Returns the configured container client, defaulting to {@link ContainerClient#DOCKER} when unset.
+     */
+    @NonNull
+    public ContainerClient getContainerClient() {
+        return containerClient != null ? containerClient : ContainerClient.DOCKER;
+    }
+
+    @DataBoundSetter
+    public void setContainerClient(@Nullable ContainerClient containerClient) {
+        this.containerClient = containerClient;
+    }
+
+    public ListBoxModel doFillContainerClientItems() {
+        Jenkins.get().checkPermission(Jenkins.ADMINISTER);
+        ListBoxModel items = new ListBoxModel();
+        for (ContainerClient client : ContainerClient.values()) {
+            items.add(client.getDisplayName(), client.name());
+        }
+        return items;
+    }
+
     @Override
     public boolean configure(StaplerRequest2 req, JSONObject json) throws FormException {
+        validateContainerClient(json);
         req.bindJSON(this, json);
         save();
         return true;
+    }
+
+    private static void validateContainerClient(JSONObject json) throws FormException {
+        if (!json.has("containerClient")) {
+            return;
+        }
+        Object raw = json.get("containerClient");
+        if (raw == null || raw instanceof JSONNull) {
+            return;
+        }
+        String value = raw.toString().trim();
+        if (value.isEmpty()) {
+            return;
+        }
+        for (ContainerClient client : ContainerClient.values()) {
+            if (client.name().equals(value)) {
+                return;
+            }
+        }
+        throw new FormException("Unsupported container client: " + value, "containerClient");
     }
 
     public static GlobalConfig get() {
