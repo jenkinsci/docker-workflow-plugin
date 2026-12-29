@@ -107,6 +107,18 @@ class WithContainerStepDecoratorTest {
         assertThat(l.cmds, not(hasItem("=")));
     }
 
+    @Issue("JENKINS-56883")
+    @Test
+    void proxyVariablesMatchingHostArePassed() throws Exception {
+        EnvVars host = new EnvVars("https_proxy", "http://proxy:8080", "NO_PROXY", "localhost", "FOO", "bar");
+        Launched l = launch(new VersionNumber("17.12.0"), false, WS, new EnvVars(), host,
+                "https_proxy=http://proxy:8080", "NO_PROXY=localhost", "BAR=baz");
+        assertThat(l.cmds, hasItem("https_proxy=http://proxy:8080"));
+        assertThat(l.cmds, hasItem("NO_PROXY=localhost"));
+        assertThat(l.cmds, hasItem("BAR=baz"));
+        assertThat(l.cmds, not(hasItem("FOO=bar")));
+    }
+
     @Issue("JENKINS-75610")
     @Test
     void dockerHostAddedForStepsWithoutIt() throws Exception {
@@ -167,14 +179,18 @@ class WithContainerStepDecoratorTest {
     }
 
     private Launched launch(VersionNumber version, boolean podman, String dir, EnvVars dockerEnv, String... extraEnvs) throws Exception {
-        return launch(version, podman, true, WS, dir, List.of("pwd"), dockerEnv, extraEnvs);
+        return launch(version, podman, true, WS, dir, List.of("pwd"), dockerEnv, new EnvVars(), extraEnvs);
+    }
+
+    private Launched launch(VersionNumber version, boolean podman, String dir, EnvVars dockerEnv, EnvVars hostEnv, String... extraEnvs) throws Exception {
+        return launch(version, podman, true, WS, dir, List.of("pwd"), dockerEnv, hostEnv, extraEnvs);
     }
 
     private Launched launchWindows(String dir, String... cmds) throws Exception {
-        return launch(new VersionNumber("17.11.0"), false, false, WINDOWS_WS, dir, List.of(cmds), new EnvVars());
+        return launch(new VersionNumber("17.11.0"), false, false, WINDOWS_WS, dir, List.of(cmds), new EnvVars(), new EnvVars());
     }
 
-    private Launched launch(VersionNumber version, boolean podman, boolean unix, String ws, String dir, List<String> cmds, EnvVars dockerEnv, String... extraEnvs) throws Exception {
+    private Launched launch(VersionNumber version, boolean podman, boolean unix, String ws, String dir, List<String> cmds, EnvVars dockerEnv, EnvVars hostEnv, String... extraEnvs) throws Exception {
         Launched launched = new Launched();
         Launcher recorder = new Launcher.DummyLauncher(StreamTaskListener.fromStdout()) {
             @Override public Proc launch(ProcStarter starter) {
@@ -195,7 +211,7 @@ class WithContainerStepDecoratorTest {
                 return unix;
             }
         };
-        WithContainerStep.Decorator decorator = new WithContainerStep.Decorator("c1", new EnvVars(), ws, null, version, podman, dockerEnv, execUser);
+        WithContainerStep.Decorator decorator = new WithContainerStep.Decorator("c1", hostEnv, ws, null, version, podman, dockerEnv, execUser);
         List<String> envs = new ArrayList<>(List.of("FOO=bar"));
         envs.addAll(Arrays.asList(extraEnvs));
         // A Unix agent's path as is: new File(dir) would turn it into \... on Windows.

@@ -46,10 +46,12 @@ import hudson.util.VersionNumber;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -136,6 +138,9 @@ public class WithContainerStep extends AbstractStepImpl {
     /** Variables which tell the docker CLI which daemon to talk to, such as those set by {@code withDockerServer}. */
     static final List<String> DOCKER_CLIENT_VARIABLES = List.of("DOCKER_HOST", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH", "DOCKER_CONTEXT");
 
+    /** Proxy variables to pass to the container even when they match the agent's environment. */
+    static final List<String> PROXY_VARIABLES = List.of("http_proxy", "https_proxy", "ftp_proxy", "no_proxy", "all_proxy", "socks_proxy");
+
     private final @NonNull String image;
     private String args;
     private String toolName;
@@ -168,6 +173,25 @@ public class WithContainerStep extends AbstractStepImpl {
 
     private static void destroy(String container, @NonNull Launcher launcher, Node node, EnvVars launcherEnv, String toolName) throws Exception {
         new DockerClient(launcher, node, toolName).stop(launcherEnv, container);
+    }
+
+    private static boolean isProxyVariable(String variable) {
+        int eq = variable.indexOf('=');
+        String name = eq == -1 ? variable : variable.substring(0, eq);
+        return PROXY_VARIABLES.contains(name.toLowerCase(Locale.ROOT));
+    }
+
+    /**
+     * Environment for the container: build variables that differ from the agent, plus proxy variables even when they match.
+     */
+    static EnvVars reducedEnvironment(EnvVars env, EnvVars envHost) {
+        EnvVars envReduced = new EnvVars(env);
+        envReduced.entrySet().removeIf(variable -> envHost.entrySet().contains(variable) && !isProxyVariable(variable.getKey()));
+
+        // Remove PATH during cat.
+        envReduced.remove("PATH");
+        envReduced.remove("");
+        return envReduced;
     }
 
     private static String workspaceSeparator() {
@@ -218,13 +242,8 @@ public class WithContainerStep extends AbstractStepImpl {
         }
 
         @Override public boolean start() throws Exception {
-            EnvVars envReduced = new EnvVars(env);
             EnvVars envHost = computer.getEnvironment();
-            envReduced.entrySet().removeAll(envHost.entrySet());
-
-            // Remove PATH during cat.
-            envReduced.remove("PATH");
-            envReduced.remove("");
+            EnvVars envReduced = reducedEnvironment(env, envHost);
 
             LOGGER.log(Level.FINE, "reduced environment: {0}", envReduced);
             workspace.mkdirs(); // otherwise it may be owned by root when created for -v
@@ -487,7 +506,8 @@ public class WithContainerStep extends AbstractStepImpl {
                         }
                     } // otherwise we are loading an old serialized Decorator
                     Set<String> envReduced = new TreeSet<String>(Arrays.asList(starter.envs()));
-                    envReduced.removeAll(Arrays.asList(envHost));
+                    Set<String> hostEnv = new HashSet<String>(Arrays.asList(envHost));
+                    envReduced.removeIf(envVar -> hostEnv.contains(envVar) && !isProxyVariable(envVar));
 
                     // Remove PATH or invalid variable (empty name, e.g. "=build") during `exec` as well.
                     Iterator<String> it = envReduced.iterator();
