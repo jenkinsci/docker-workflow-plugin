@@ -64,7 +64,21 @@ node('docker') {
 }
 ```
 
-The full guide, including what `inside` expects from an image, Windows containers and how interrupted steps are stopped, is in [docs/docker-workflow.md](docs/docker-workflow.md). The _Pipeline Syntax_ page of any Pipeline job also has a reference for the `docker` variable.
+## Image and Container methods
+
+`docker.image(name)` and `docker.build(name)` return an `Image`. To start a container from that image, choose one of these methods.
+
+| Call | What it does | Cleanup |
+| --- | --- | --- |
+| `image.inside { ... }` | Runs shell steps in the container with the agent workspace mounted. | Jenkins stops the container when the block ends. |
+| `image.withRun { c -> ... }` | Starts a sidecar for the block and passes its `Container` handle as `c`. | Jenkins calls `c.stop()` in a `finally` block. |
+| `def c = image.run()` | Starts a container in the background and returns its `Container` handle. | Call `c.stop()` in your own `finally` block. |
+
+With `run` and `withRun`, shell steps stay on the agent by default. For example, in a `withRun` block on a Linux agent, `sh 'hostname'` prints the agent's hostname. `c.exec('hostname')` runs the command in the sidecar and returns its output as a string.
+
+Use `c.logs()` to print container logs to the build log, `c.port(8080)` to look up the host mapping for a published port, and `c.inspect()` to get the container's Docker metadata. `c.stop()` stops and removes the container.
+
+For all methods and arguments, open _Pipeline Syntax_ > _Global Variable Reference_ in a Pipeline job or read the [`docker` help source](src/main/resources/org/jenkinsci/plugins/docker/workflow/DockerDSL/help.jelly). The [full guide](docs/docker-workflow.md) covers image requirements for `inside`, Windows containers and how interrupted steps are stopped.
 
 ## Requirements
 
